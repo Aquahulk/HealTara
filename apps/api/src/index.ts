@@ -2978,10 +2978,25 @@ app.get('/api/doctors/:doctorId/details', authMiddleware, async (req: Request, r
     // Check if requester has access (admin, the doctor themselves, or hospital admin of their hospital)
     const requesterId = req.user?.userId;
     const requesterRole = req.user?.role;
-    const isAuthorized = requesterRole === 'ADMIN' || 
-                        requesterId === doctorId ||
-                        (requesterRole === 'HOSPITAL_ADMIN' && 
-                         user.hospitalMemberships.some((m: any) => m.hospitalId === user.hospitalMemberships[0]?.hospitalId));
+    
+    // Hospital admin authorization check
+    if (requesterRole === 'HOSPITAL_ADMIN' && requesterId !== doctorId) {
+      // Find the hospitals this admin manages
+      const adminHospitals = await prisma.hospital.findMany({
+        where: { adminId: requesterId },
+        select: { id: true }
+      });
+      const adminHospitalIds = adminHospitals.map(h => h.id);
+      
+      // Check if doctor is in any of admin's hospitals
+      const isInAdminHospital = user.hospitalMemberships.some((m: any) => 
+        adminHospitalIds.includes(m.hospitalId)
+      );
+      
+      if (!isInAdminHospital) {
+        return res.status(403).json({ message: 'Not authorized to view this doctor' });
+      }
+    }
     
     // Format response with membership info
     const membership = user.hospitalMemberships[0];
@@ -3016,21 +3031,21 @@ app.get('/api/doctors/:doctorId/appointments', authMiddleware, async (req: Reque
     if (requesterRole !== 'ADMIN' && requesterId !== doctorId) {
       if (requesterRole === 'HOSPITAL_ADMIN') {
         // Hospital admin check - verify doctor is in their hospital
-        const userWithHospital = await prisma.user.findUnique({
-          where: { id: req.user!.userId },
-          include: { hospitalAdmin: true }
+        const adminHospitals = await prisma.hospital.findMany({
+          where: { adminId: requesterId },
+          select: { id: true }
         });
-        const adminHospitalId = userWithHospital?.hospitalAdmin?.hospitalId;
+        const adminHospitalIds = adminHospitals.map(h => h.id);
         
-        if (adminHospitalId) {
-          const membership = await prisma.hospitalDoctor.findFirst({
-            where: { doctorId, hospitalId: adminHospitalId }
-          });
-          if (!membership) {
-            return res.status(403).json({ message: 'Not authorized to view these appointments' });
+        const membership = await prisma.hospitalDoctor.findFirst({
+          where: { 
+            doctorId, 
+            hospitalId: { in: adminHospitalIds }
           }
-        } else {
-          return res.status(403).json({ message: 'Not authorized' });
+        });
+        
+        if (!membership) {
+          return res.status(403).json({ message: 'Not authorized to view these appointments' });
         }
       } else {
         return res.status(403).json({ message: 'Not authorized' });
