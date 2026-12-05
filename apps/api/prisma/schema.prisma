@@ -16,21 +16,16 @@ model User {
   staffCode              String?            @unique @map("staff_code")
   createdAt              DateTime           @default(now()) @map("created_at")
   updatedAt              DateTime           @updatedAt @map("updated_at")
-  managedDoctorProfileId Int?               @map("managed_doctor_profile_id")
-  managedHospitalId      Int?               @map("managed_hospital_id")
   canLogin               Boolean            @default(true) @map("can_login")
   status                 String             @default("ACTIVE") // ACTIVE, SUSPENDED
   adminAuditLogs         AdminAuditLog[]
   doctorAppointments     Appointment[]      @relation("DoctorAppointments")
   patientAppointments    Appointment[]      @relation("PatientAppointments")
-  doctorEngagements      DoctorEngagement[] @relation("UserDoctorEngagements")
   doctorProfile          DoctorProfile?     @relation("UserDoctorProfile")
   patientProfile         PatientProfile?
   adminHospitals         Hospital[]         @relation("UserAdminHospitals")
   hospitalMemberships    HospitalDoctor[]   @relation("UserHospitalDoctor")
   doctorSlots            Slot[]             @relation("UserDoctorSlots")
-  managedDoctorProfile   DoctorProfile?     @relation("UserManagedDoctorProfile", fields: [managedDoctorProfileId], references: [id])
-  managedHospital        Hospital?          @relation("UserManagedHospital", fields: [managedHospitalId], references: [id])
   savedItems             SavedItem[]
   staffProfile           StaffProfile?      @relation("UserStaffProfile")
   initiatedRequests      StaffAssignmentRequest[] @relation("RequestInitiator")
@@ -42,6 +37,7 @@ model User {
   revokedAssignments     StaffAssignment[]  @relation("AssignmentRevoker")
   auditActions           StaffAssignmentAuditLog[]
 
+  @@index([role, status])
   @@map("users")
 }
 
@@ -87,7 +83,6 @@ model DoctorProfile {
   user              User                 @relation("UserDoctorProfile", fields: [userId], references: [id], onDelete: Cascade)
   timeOffs          DoctorTimeOff[]
   workingHours      DoctorWorkingHours[]
-  slotAdmins        User[]               @relation("UserManagedDoctorProfile")
 
   @@map("doctor_profiles")
 }
@@ -180,10 +175,10 @@ model Hospital {
   departments Department[]
   admin       User?            @relation("UserAdminHospitals", fields: [adminId], references: [id])
   doctors     HospitalDoctor[]
-  slotAdmins  User[]           @relation("UserManagedHospital")
   staffAssignmentRequests StaffAssignmentRequest[]
   staffAssignments StaffAssignment[]
 
+  @@index([verificationStatus, status])
   @@map("hospitals")
 }
 
@@ -244,19 +239,6 @@ model AdminAuditLog {
   @@map("admin_audit_logs")
 }
 
-model DoctorEngagement {
-  id         Int      @id @default(autoincrement())
-  doctorId   Int      @map("doctor_id")
-  date       DateTime @default(now())
-  cardViews  Int      @default(0) @map("card_views")
-  siteClicks Int      @default(0) @map("site_clicks")
-  bookClicks Int      @default(0) @map("book_clicks")
-  doctor     User     @relation("UserDoctorEngagements", fields: [doctorId], references: [id], onDelete: Cascade)
-
-  @@unique([doctorId, date])
-  @@map("doctor_engagements")
-}
-
 model SearchAnalytics {
   id                 Int      @id @default(autoincrement())
   query              String
@@ -288,13 +270,12 @@ model Comment {
   isVerified  Boolean   @default(true) @map("is_verified")
   isActive    Boolean   @default(true) @map("is_active")
   createdAt   DateTime  @default(now()) @map("created_at")
-  deletedAt   DateTime? @map("deleted_at")
-  deletedBy   Int?      @map("deleted_by")
 
   parent      Comment?  @relation("CommentReplies", fields: [parentId], references: [id])
   replies     Comment[] @relation("CommentReplies")
 
   @@index([entityType, entityId])
+  @@index([entityType, entityId, isActive])
   @@map("comments")
 }
 

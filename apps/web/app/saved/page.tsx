@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import Header from '@/components/Header';
 import DesktopSidebar from '@/components/DesktopSidebar';
-import DoctorGridCard from '@/components/DoctorGridCard';
+import DoctorOyoCard from '@/components/DoctorOyoCard';
 import SaveButton from '@/components/SaveButton';
 import { useRouter } from 'next/navigation';
 import { Building2 } from 'lucide-react';
@@ -114,7 +114,7 @@ export default function SavedPage() {
                   }
                 };
                 return (
-                  <DoctorGridCard key={`doc-${item.entityId}`} doctor={doctor as any} />
+                  <DoctorOyoCard key={`doc-${item.entityId}`} doctor={doctor as any} />
                 );
               } else {
                 const h = item.details;

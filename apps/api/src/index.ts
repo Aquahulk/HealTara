@@ -392,18 +392,6 @@ import staffAssignmentRoutes from './routes/staffAssignmentRoutes';
 // ============================================================================
 // 🩺 HEALTH CHECK - Keep the server alive
 // ============================================================================
-app.get('/api/debug/tables', async (req: Request, res: Response) => {
-  try {
-    const tables: any[] = await prisma.$queryRaw`
-      SELECT table_name 
-      FROM information_schema.tables 
-      WHERE table_schema = 'public'
-    `;
-    res.json(tables);
-  } catch (e: any) {
-    res.status(500).json({ error: e.message });
-  }
-});
 
 // ============================================================================
 // 👥 STAFF & ASSIGNMENT ROUTES - Slot Administrator System
@@ -1264,19 +1252,6 @@ app.post('/api/patient/profile', authMiddleware, async (req: Request, res: Respo
   } catch (error) {
     console.error('Error saving patient profile:', error);
     res.status(500).json({ message: 'Failed to save patient profile' });
-  }
-});
-
-// --- Get All Users Endpoint (for debugging) ---
-app.get('/api/users', async (req: Request, res: Response) => {
-  try {
-    const users = await prisma.user.findMany({
-      select: { id: true, email: true, role: true, createdAt: true }
-    });
-    res.status(200).json(users);
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: 'An error occurred while fetching users.' });
   }
 });
 
