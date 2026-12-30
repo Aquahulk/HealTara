@@ -599,10 +599,18 @@ const upload = multer({
 // Purpose: Allows new users to create accounts (patients, doctors, admins)
 // Security: No authentication required (public endpoint)
 app.post('/api/register', async (req: Request, res: Response) => {
-  const { email, password, role, name, phone } = req.body;
+  const { password, role, name, phone } = req.body;
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
 
   if (!email || !password || !role) {
     return res.status(400).json({ message: 'Email, password, and role are required' });
+  }
+  // Public registration can never create privileged accounts.
+  if (!['PATIENT', 'DOCTOR', 'HOSPITAL_ADMIN'].includes(String(role))) {
+    return res.status(403).json({ message: 'This role cannot be registered publicly' });
+  }
+  if (String(password).length < 6) {
+    return res.status(400).json({ message: 'Password must be at least 6 characters' });
   }
 
   // For patients, phone is mandatory
@@ -987,7 +995,7 @@ app.get('/api/doctor/hospital-context', authMiddleware, async (req: Request, res
   }
   
   try {
-    const hospitalLink = await prisma.hospitalDoctor.findFirst({
+    const hospitalLinks = await prisma.hospitalDoctor.findMany({
       where: { doctorId: user.userId },
       include: {
         hospital: {
@@ -1011,10 +1019,12 @@ app.get('/api/doctor/hospital-context', authMiddleware, async (req: Request, res
       }
     });
     
+    const hospitalLink = hospitalLinks[0];
     if (!hospitalLink) {
       return res.status(200).json({
         linked: false,
         hospital: null,
+        hospitals: [],
         department: null,
         permissions: {
           canManageOwnSlots: true,
@@ -1023,8 +1033,16 @@ app.get('/api/doctor/hospital-context', authMiddleware, async (req: Request, res
       });
     }
     
+    const todayStart = new Date(); todayStart.setHours(0,0,0,0);
+    const todayEnd = new Date(); todayEnd.setHours(23,59,59,999);
+    const [todaysAppointments, totalAppointments] = await Promise.all([
+      prisma.appointment.count({ where: { doctorId: user.userId, status: { not: 'CANCELLED' }, date: { gte: todayStart, lte: todayEnd } } }),
+      prisma.appointment.count({ where: { doctorId: user.userId, status: { not: 'CANCELLED' } } }),
+    ]);
     res.status(200).json({
       linked: true,
+      hospitals: hospitalLinks.map((l: any) => ({ id: l.hospital.id, name: l.hospital.name, subdomain: l.hospital.subdomain, city: l.hospital.city, state: l.hospital.state, phone: l.hospital.phone, status: l.hospital.status, department: l.department ? { id: l.department.id, name: l.department.name } : null, linkedAt: l.createdAt })),
+      sync: { todaysAppointments, totalAppointments, appointmentsSharedWithHospitals: true, slotsSharedWithHospitals: true },
       hospital: {
         id: hospitalLink.hospital.id,
         name: hospitalLink.hospital.name,
@@ -1199,7 +1217,9 @@ app.get('/api/patient/profile', authMiddleware, async (req: Request, res: Respon
   try {
     const userId = req.user!.userId;
     const profile = await prisma.patientProfile.findUnique({ where: { userId } });
-    res.status(200).json(profile || {});
+    const fields = ['name','age','gender','phone','city','state','bloodGroup','allergies'] as const;
+    const filled = profile ? fields.filter((f) => profile[f] !== null && profile[f] !== undefined && String(profile[f]).trim() !== '').length : 0;
+    res.status(200).json({ ...(profile || {}), profileCompleteness: Math.round((filled / fields.length) * 100) });
   } catch (error) {
     console.error('Error fetching patient profile:', error);
     res.status(500).json({ message: 'Failed to fetch patient profile' });
@@ -1222,31 +1242,25 @@ app.post('/api/patient/profile', authMiddleware, async (req: Request, res: Respo
       allergies,
     } = req.body || {};
 
+    const clean = (v: any, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) || null : null);
+    const ageNum = age === undefined || age === null || age === '' ? null : Number(age);
+    if (ageNum !== null && (!Number.isFinite(ageNum) || ageNum < 0 || ageNum > 120)) {
+      return res.status(400).json({ message: 'Age must be between 0 and 120' });
+    }
+    const phoneClean = clean(phone, 20);
+    if (phoneClean && phoneClean.replace(/\D/g, '').length < 10) {
+      return res.status(400).json({ message: 'Phone must have at least 10 digits' });
+    }
+    const data = {
+      name: clean(name, 100), age: ageNum, gender: clean(gender, 30), phone: phoneClean,
+      address: clean(address, 300), city: clean(city, 80), state: clean(state, 80),
+      bloodGroup: clean(bloodGroup, 10), allergies: clean(allergies, 500),
+    };
+
     const profile = await prisma.patientProfile.upsert({
       where: { userId },
-      update: {
-        name,
-        age: typeof age === 'number' ? age : Number(age) || null,
-        gender,
-        phone,
-        address,
-        city,
-        state,
-        bloodGroup,
-        allergies,
-      },
-      create: {
-        userId,
-        name,
-        age: typeof age === 'number' ? age : Number(age) || null,
-        gender,
-        phone,
-        address,
-        city,
-        state,
-        bloodGroup,
-        allergies,
-      },
+      update: data,
+      create: { userId, ...data },
     });
     res.status(200).json({ success: true, profile });
   } catch (error) {
@@ -1412,9 +1426,13 @@ app.get('/api/comments', async (req: Request, res: Response) => {
     const page = parseInt(String(req.query.page || '1'), 10);
     const limit = parseInt(String(req.query.limit || '10'), 10);
     if (!entityType || !entityIdRaw) return res.status(400).json({ error: 'entityType and entityId are required' });
+    if (!['doctor', 'hospital'].includes(entityType)) return res.status(400).json({ error: 'entityType must be "doctor" or "hospital"' });
     const entityId = parseInt(entityIdRaw, 10);
-    const offset = (page - 1) * limit;
-    const rows = await prisma.$queryRawUnsafe(`
+    if (!Number.isFinite(entityId)) return res.status(400).json({ error: 'entityId must be a number' });
+    const safePage = Math.max(1, Number.isFinite(page) ? page : 1);
+    const safeLimit = Math.min(100, Math.max(1, Number.isFinite(limit) ? limit : 10));
+    const offset = (safePage - 1) * safeLimit;
+    const rows = await prisma.$queryRaw`
       SELECT 
         c.id,
         c.name,
@@ -1424,20 +1442,21 @@ app.get('/api/comments', async (req: Request, res: Response) => {
         c.is_verified,
         c.created_at,
         c.parent_id,
-        u.name as user_name,
+        COALESCE(pp.name, split_part(u.email, '@', 1)) as user_name,
         null::text as user_avatar,
-        (SELECT COUNT(*) FROM "public"."comments" WHERE parent_id = c.id AND is_active = true) as reply_count
+        (SELECT COUNT(*)::int FROM "public"."comments" WHERE parent_id = c.id AND is_active = true) as reply_count
       FROM "public"."comments" c
       LEFT JOIN "public"."users" u ON c.user_id = u.id
-      WHERE c.entity_type = '${entityType}' AND c.entity_id = ${entityId} AND c.is_active = true
+      LEFT JOIN "public"."patient_profiles" pp ON pp.user_id = u.id
+      WHERE c.entity_type = ${entityType} AND c.entity_id = ${String(entityId)} AND c.is_active = true
       ORDER BY c.created_at DESC
-      LIMIT ${limit} OFFSET ${offset}
-    `);
-    const countRows: any[] = await prisma.$queryRawUnsafe(`
-      SELECT COUNT(*)::int as total FROM "public"."comments" WHERE entity_type = '${entityType}' AND entity_id = ${entityId} AND is_active = true
-    `);
+      LIMIT ${safeLimit} OFFSET ${offset}
+    `;
+    const countRows: any[] = await prisma.$queryRaw`
+      SELECT COUNT(*)::int as total FROM "public"."comments" WHERE entity_type = ${entityType} AND entity_id = ${String(entityId)} AND is_active = true
+    `;
     const total = countRows[0]?.total ?? 0;
-    return res.json({ success: true, data: rows, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
+    return res.json({ success: true, data: rows, pagination: { page: safePage, limit: safeLimit, total, totalPages: Math.ceil(total / safeLimit) } });
   } catch (e) {
     console.error('get comments error', e);
     return res.status(500).json({ error: 'Failed to fetch comments' });
@@ -1467,47 +1486,38 @@ app.post('/api/comments', async (req: Request, res: Response) => {
       try {
         const u = await prisma.user.findUnique({ 
           where: { id: finalUserId }, 
-          select: { email: true, name: true } 
+          select: { email: true, patientProfile: { select: { name: true } } } 
         });
         
         if (u) {
           finalEmail = email || u.email || 'unknown@example.com';
-          finalName = name || u.name || (u.email ? u.email.split('@')[0] : 'Anonymous');
+          finalName = name || u.patientProfile?.name || (u.email ? u.email.split('@')[0] : 'Anonymous');
         }
       } catch (e) {
         console.warn('Failed to fetch user details for comment:', e);
       }
     }
     
-    // Insert using Prisma raw query
-    // Note: We use parameterized queries for safety, but here we're constructing the SQL string
-    // Ideally should use Prisma.sql`` but keeping consistent with existing style for now
-    // Fix: Handle null parentId correctly in SQL
-    const parentIdVal = parentId ? parseInt(String(parentId), 10) : 'NULL';
-    const userIdVal = finalUserId ? finalUserId : 'NULL';
-    
-    const query = `
+    const rows: any[] = await prisma.$queryRaw`
       INSERT INTO "public"."comments" (
         entity_type, entity_id, user_id, parent_id, name, email, rating, comment, is_verified, is_active, created_at
       )
       VALUES (
-        '${entityType}', 
-        ${parseInt(String(entityId), 10)}, 
-        ${userIdVal}, 
-        ${parentIdVal}, 
-        '${finalName.replace(/'/g, "''")}', 
-        '${finalEmail.replace(/'/g, "''")}', 
-        ${r}, 
-        '${comment.replace(/'/g, "''")}',
-        true,
+        ${String(entityType)},
+        ${String(entityId)},
+        ${finalUserId},
+        ${parentId ? parseInt(String(parentId), 10) : null},
+        ${String(finalName)},
+        ${String(finalEmail)},
+        ${r},
+        ${String(comment)},
+        false,
         true,
         NOW()
       )
       RETURNING id, name, email, rating, comment, created_at, is_verified, parent_id
     `;
-    
-    const rows: any[] = await prisma.$queryRawUnsafe(query);
-    
+
     const result = rows[0];
     try {
       const idNum = parseInt(String(entityId), 10);
@@ -1551,7 +1561,7 @@ app.patch('/api/comments', async (req: Request, res: Response) => {
     }
     const rows = await prisma.$queryRaw(`
       INSERT INTO "public"."comments" (entity_type, entity_id, parent_id, user_id, name, email, rating, comment)
-      VALUES (${String(entity_type)}, ${parseInt(String(entity_id), 10)}, ${parseInt(String(commentId), 10)}, ${parseInt(String(userId), 10)}, ${String(finalName)}, ${String(finalEmail)}, ${rating ? parseInt(String(rating), 10) : null}, ${String(comment)})
+      VALUES (${String(entity_type)}, ${String(entity_id)}, ${parseInt(String(commentId), 10)}, ${parseInt(String(userId), 10)}, ${String(finalName)}, ${String(finalEmail)}, ${rating ? parseInt(String(rating), 10) : null}, ${String(comment)})
       RETURNING id, name, email, rating, comment, created_at, parent_id
     `);
     return res.json({ success: true, data: rows[0], message: 'Reply posted successfully' });
@@ -1593,7 +1603,8 @@ app.get('/api/search/doctors', async (req: Request, res: Response) => {
     return res.status(200).json({ query: '', doctors: [], suggestions: [] });
   }
 
-  const { normalizedQuery, conditions, specialties } = mapQueryToSpecialties(qRaw);
+  const { normalizedQuery, conditions, specialties: mappedSpecialties } = mapQueryToSpecialties(qRaw);
+  const specialties = Array.from(new Set([...mappedSpecialties, ...mapQueryToSeedSpecialties(normalizedQuery)]));
   const tsQuery = normalizedQuery.split(' ').filter(Boolean).join(' & ');
 
   try {
@@ -1636,6 +1647,7 @@ app.get('/api/search/doctors', async (req: Request, res: Response) => {
           ts_rank(
             setweight(to_tsvector('english', COALESCE(dp.specialization, '')), 'A') ||
             setweight(to_tsvector('english', COALESCE(dp.clinic_name, '')), 'B') ||
+            setweight(to_tsvector('english', COALESCE(dp.city, '') || ' ' || COALESCE(dp.state, '') || ' ' || COALESCE(dp.clinic_address, '') || ' ' || COALESCE(dp.qualifications, '')), 'B') ||
             setweight(to_tsvector('english', COALESCE(u.email, '')), 'C'),
             to_tsquery('english', $1)
           ) as text_rank,
@@ -1654,11 +1666,15 @@ app.get('/api/search/doctors', async (req: Request, res: Response) => {
         ((text_rank * 2.0) + (intent_match * 1.5) + (avg_rating * 0.2) + (ln(review_count + 1) * 0.1)) as final_rank
       FROM candidates
       WHERE text_rank > 0 OR intent_match > 0
+        OR $3 = true
+        OR specialization ILIKE $2 OR clinic_name ILIKE $2 OR clinic_address ILIKE $2
+        OR city ILIKE $2 OR state ILIKE $2 OR email ILIKE $2
       ORDER BY final_rank DESC
       LIMIT 50;
     `;
 
-    const rows = await prisma.$queryRawUnsafe(hybridSearchSql, tsQuery || normalizedQuery);
+    const genericDoctorQuery = ['doctor', 'doctors', 'dr'].includes(normalizedQuery);
+    const rows = await prisma.$queryRawUnsafe(hybridSearchSql, tsQuery || normalizedQuery, `%${normalizedQuery}%`, genericDoctorQuery);
     let results = rows as any[];
 
     // 3. Post-filter for availability (needs complex logic not easily done in SQL)
@@ -1974,7 +1990,7 @@ app.post('/api/appointments', authMiddleware, async (req: Request, res: Response
   if (user.role !== 'PATIENT') {
     return res.status(403).json({ message: 'Forbidden: Only patients can book appointments.' });
   }
-  const { doctorId, date, reason, time } = req.body;
+  const { doctorId, date, reason, notes, time } = req.body;
   const patientId = user.userId;
   if (!doctorId || !date || !time) {
     return res.status(400).json({ message: 'Doctor ID, date and time are required.' });
@@ -2029,7 +2045,7 @@ app.post('/api/appointments', authMiddleware, async (req: Request, res: Response
       data: {
         date: new Date(date),
         time: String(time),
-        reason: reason,
+        notes: notes ?? reason ?? null,
         doctor: { connect: { id: Number(doctorId) } },
         patient: { connect: { id: patientId } },
       },
@@ -2493,6 +2509,10 @@ const HOMEPAGE_CACHE_MS = 10 * 60 * 1000; // 10 minutes
 let cachedHomepage: any = null;
 let lastHomepageFetch = 0;
 
+const DEFAULT_HOMEPAGE_CONTENT = {
+  hero: { slides: [{ title: 'Find trusted doctors near you', subtitle: 'Book appointments with verified doctors and hospitals.', ctaText: 'Find a Doctor', ctaLink: '/doctors' }] },
+  trustedBy: { title: 'Trusted healthcare, made simple', subtitle: 'Search doctors, compare hospitals, and book in minutes.', stats: { doctors: 0, patients: 0, cities: 0 } },
+};
 app.get('/api/homepage', async (req: Request, res: Response) => {
   try {
     const now = Date.now();
@@ -2510,7 +2530,7 @@ app.get('/api/homepage', async (req: Request, res: Response) => {
     
     if (!latest || !latest.details) {
       console.log('🔍 API - No homepage content found, returning empty');
-      return res.status(200).json({});
+      return res.status(200).json(DEFAULT_HOMEPAGE_CONTENT);
     }
     
     try {
@@ -2521,11 +2541,11 @@ app.get('/api/homepage', async (req: Request, res: Response) => {
       return res.status(200).json(cachedHomepage);
     } catch (parseError) {
       console.error('🔍 API - Error parsing homepage content:', parseError);
-      return res.status(200).json({});
+      return res.status(200).json(DEFAULT_HOMEPAGE_CONTENT);
     }
   } catch (error) {
     console.error('Failed to load homepage content:', error);
-    return res.status(200).json({});
+    return res.status(200).json(DEFAULT_HOMEPAGE_CONTENT);
   }
 });
 
@@ -3056,12 +3076,12 @@ app.get('/api/doctors/:doctorId/appointments', authMiddleware, async (req: Reque
       where: { doctorId },
       orderBy: { createdAt: 'desc' },
       include: { 
-        patient: { select: { id: true, email: true, name: true } },
+        patient: { select: { id: true, email: true, patientProfile: { select: { name: true } } } },
         doctor: { select: { id: true, email: true } }
       }
     });
     
-    res.status(200).json(appointments);
+    res.status(200).json(appointments.map((a: any) => ({ ...a, reason: a.notes ?? null, patient: { id: a.patient.id, email: a.patient.email, name: a.patient.patientProfile?.name ?? null } })));
   } catch (error: any) {
     console.error('Doctor appointments error:', error?.message);
     res.status(500).json({ message: 'Failed to fetch doctor appointments' });
@@ -5060,7 +5080,7 @@ app.post('/api/hospital/verification', authMiddleware, async (req: Request, res:
   }
 });
 // --- Debug endpoint for hospital cache ---
-app.get('/api/debug/hospitals', async (req: Request, res: Response) => {
+app.get('/api/debug/hospitals', authMiddleware, adminMiddleware, async (req: Request, res: Response) => {
   try {
     console.log('🔍 Manual hospital cache debug triggered');
     
@@ -5237,13 +5257,13 @@ app.get('/api/hospitals/slug/:slug/profile', async (req: Request, res: Response)
     // 2. If not found by ID, try to match by slug in cached hospitals
     if (!match) {
       const allHospitals = await getHospitalCandidates(prisma);
-      match = allHospitals.find((h: any) => slugifyHospitalName(h.name) === slug);
+      match = allHospitals.find((h: any) => slugifyHospitalName(h.name) === slug || String(h.subdomain || '').toLowerCase() === slug);
     }
 
     // 3. If still not found, try a direct DB search (fallback)
     if (!match) {
-      const items = await prisma.hospital.findMany({ select: { id: true, name: true, profile: true } });
-      match = items.find((h: any) => slugifyHospitalName(h.name) === slug);
+      const items = await prisma.hospital.findMany({ select: { id: true, name: true, profile: true, subdomain: true } });
+      match = items.find((h: any) => slugifyHospitalName(h.name) === slug || String(h.subdomain || '').toLowerCase() === slug);
     }
 
     if (!match) return res.status(404).json({ message: 'Hospital not found' });
@@ -5280,12 +5300,12 @@ app.get('/api/hospitals/slug/:slug', async (req: Request, res: Response) => {
 
     if (!match) {
       const allHospitals = await getHospitalCandidates(prisma);
-      match = allHospitals.find((h: any) => slugifyHospitalName(h.name) === slug);
+      match = allHospitals.find((h: any) => slugifyHospitalName(h.name) === slug || String(h.subdomain || '').toLowerCase() === slug);
     }
 
     if (!match) {
-      const items = await prisma.hospital.findMany({ select: { id: true, name: true, profile: true } });
-      match = items.find((h: any) => slugifyHospitalName(h.name) === slug);
+      const items = await prisma.hospital.findMany({ select: { id: true, name: true, profile: true, subdomain: true } });
+      match = items.find((h: any) => slugifyHospitalName(h.name) === slug || String(h.subdomain || '').toLowerCase() === slug);
     }
 
     if (!match) return res.status(404).json({ message: 'Hospital not found' });

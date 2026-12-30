@@ -44,7 +44,7 @@ export default function HospitalContextBanner({ userId }: HospitalContextBannerP
     return null; // Don't show anything if not linked or error
   }
 
-  const { hospital, department, permissions } = hospitalContext;
+  const { hospital, hospitals, department, permissions, sync } = hospitalContext;
 
   return (
     <AnimatePresence>
@@ -96,6 +96,17 @@ export default function HospitalContextBanner({ userId }: HospitalContextBannerP
                     </div>
                   )}
                   
+                  {Array.isArray(hospitals) && hospitals.length > 1 && (
+                    <div className="flex items-center gap-1.5 bg-white/10 backdrop-blur-sm px-3 py-1 rounded-lg border border-white/20">
+                      <span className="font-semibold">Also linked:</span>
+                      <span className="text-white">{hospitals.slice(1).map((h: any) => h.name).join(', ')}</span>
+                    </div>
+                  )}
+                  {sync && (
+                    <div className="flex items-center gap-1.5 bg-white/10 backdrop-blur-sm px-3 py-1 rounded-lg border border-white/20">
+                      <span className="text-white">Synced with hospital: {sync.todaysAppointments} today • {sync.totalAppointments} total appointments</span>
+                    </div>
+                  )}
                   {hospital.phone && (
                     <div className="flex items-center gap-1.5">
                       <Phone className="w-4 h-4" />

@@ -2601,8 +2601,13 @@ const [socketReady, setSocketReady] = useState(false);
                   <span className="text-xs font-medium text-gray-700">20 May, 2025</span>
                   <CalendarIcon className="h-4 w-4 text-gray-400" />
                 </div>
-                <button 
-                  onClick={() => setActiveTab('slots')}
+                <button
+                  onClick={() => {
+                    setActiveTab('appointments');
+                    window.setTimeout(() => {
+                      document.getElementById('walk-in-reservation-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }, 150);
+                  }}
                   className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg flex items-center gap-2 shadow-sm transition-all font-semibold text-xs"
                 >
                   <PlusIcon className="h-4 w-4" />

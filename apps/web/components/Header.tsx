@@ -12,7 +12,7 @@ export default function Header() {
   const router = useRouter();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
-  const [logoUrl, setLogoUrl] = useState<string>('/logo.png');
+  const [logoUrl, setLogoUrl] = useState<string>('/logo.svg');
   const { getNavProps } = useInstantNav();
 
   // Search state — same algorithm as homepage
@@ -129,18 +129,18 @@ export default function Header() {
   })();
 
   return (
-    <header className="bg-[#1a2744] text-white fixed top-0 left-0 right-0 z-50 w-full shadow-md">
+    <header className="bg-[#1a2744] text-white fixed top-0 left-0 right-0 z-50 w-full max-w-full overflow-x-clip shadow-md">
       <div className="max-w-full mx-auto px-3 md:px-4">
-        <div className="flex items-center h-14 md:h-16 gap-2 md:gap-4">
+        <div className="flex items-center h-14 md:h-16 gap-2 md:gap-4 min-w-0">
 
           {/* Logo */}
           <Link href="/" className="flex items-center gap-2 flex-shrink-0" prefetch {...getNavProps("/")}>
-            <img src={logoUrl} alt="Healtara" className="h-9 md:h-11 w-auto rounded" />
+            <img src={logoUrl} alt="Healtara" className="h-9 w-9 md:h-11 md:w-11 shrink-0 rounded-xl object-contain bg-white/10 p-0.5" onError={() => setLogoUrl('/logo.svg')} />
             <span className="text-lg md:text-2xl font-bold text-white hidden sm:block tracking-tight">Healtara</span>
           </Link>
 
           {/* ── SEARCH BAR ── */}
-          <form onSubmit={handleSearch} className="flex-1 items-center gap-1.5 max-w-2xl mx-auto hidden md:flex">
+          <form onSubmit={handleSearch} className="flex-1 min-w-0 items-center gap-1.5 max-w-2xl mx-auto hidden md:flex">
             {/* Input + suggestions */}
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/50 pointer-events-none" />

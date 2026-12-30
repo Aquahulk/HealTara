@@ -30,7 +30,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     <>
       {!hideHeader && <Header />}
       {!hideHeader && <LiveStatusBar />}
-      <div className={hideHeader ? "" : "pt-16"}>{children}</div>
+      <div className={hideHeader ? "" : "pt-14 md:pt-16 overflow-x-clip"}>{children}</div>
     </>
   );
 }

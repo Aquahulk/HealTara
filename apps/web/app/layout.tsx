@@ -9,8 +9,15 @@ import { RealtimeProvider } from "@/context/RealtimeContext";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Healtara",
-  description: "Your Doctor Appointment Platform",
+  title: "HealTara — Find Doctors & Hospitals, Book Appointments",
+  description: "Search doctors and hospitals near you, check timings and fees, and book an appointment online with HealTara.",
+  openGraph: {
+    title: "HealTara — Find Doctors & Hospitals, Book Appointments",
+    description: "Search doctors and hospitals near you, check timings and fees, and book an appointment online.",
+    type: "website",
+    siteName: "HealTara",
+  },
+  twitter: { card: "summary", title: "HealTara", description: "Find doctors and hospitals near you and book appointments online." },
 };
 
 export default function RootLayout({

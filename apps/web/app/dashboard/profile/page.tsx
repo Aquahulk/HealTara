@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import LocationPicker from '@/components/LocationPicker';
 import Header from '@/components/Header';
 import DesktopSidebar from '@/components/DesktopSidebar';
+import PatientProfileForm from '@/components/PatientProfileForm';
 
 export default function DoctorProfilePage() {
   const { user } = useAuth();
@@ -93,141 +94,19 @@ export default function DoctorProfilePage() {
     }
   };
   
-  // If PATIENT, render patient profile editor
+  // If PATIENT, render patient profile editor (stable component: no remount/focus loss)
   if (user?.role === 'PATIENT') {
-    const PatientProfileForm = () => {
-      const [patient, setPatient] = useState({
-        name: '',
-        age: 0,
-        gender: '',
-        phone: '',
-        address: '',
-        city: '',
-        state: '',
-        bloodGroup: '',
-        allergies: '',
-      });
-      const [saving, setSaving] = useState(false);
-      const [msg, setMsg] = useState('');
-      useEffect(() => {
-        const load = async () => {
-          try {
-            const p = await apiClient.getPatientProfile();
-            if (p && typeof p === 'object') {
-              setPatient({
-                name: p.name || '',
-                age: Number(p.age || 0),
-                gender: p.gender || '',
-                phone: p.phone || '',
-                address: p.address || '',
-                city: p.city || '',
-                state: p.state || '',
-                bloodGroup: p.bloodGroup || '',
-                allergies: p.allergies || '',
-              });
-            }
-          } catch (_) {}
-        };
-        load();
-      }, []);
-      const onChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
-        const { name, value } = e.target;
-        setPatient((prev) => ({
-          ...prev,
-          [name]: name === 'age' ? (value === '' ? '' : parseInt(value) || '') : value,
-        }));
-      };
-      const onSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setSaving(true);
-        setMsg('');
-        try {
-          await apiClient.savePatientProfile(patient);
-          setMsg('Profile saved successfully');
-        } catch (err: any) {
-          setMsg(`Error: ${err?.message || 'Failed to save profile'}`);
-        } finally {
-          setSaving(false);
-        }
-      };
-      return (
-        <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50">
-          <Header />
-          <DesktopSidebar />
-          <div className="py-8 px-4 sm:px-6 lg:px-8 md:ml-[var(--sidebar-width,14rem)]">
-            <div className="max-w-3xl mx-auto">
-            <div className="mb-8 rounded-2xl overflow-hidden bg-gradient-to-r from-emerald-600 via-cyan-600 to-blue-600 p-8 shadow-xl">
-              <div className="flex items-center gap-4">
-                <div className="w-16 h-16 rounded-full bg-white/20 flex items-center justify-center text-white text-2xl font-bold">
-                  🧑
-                </div>
-                <div>
-                  <h1 className="text-3xl sm:text-4xl font-bold text-white">Patient Profile</h1>
-                  <p className="mt-2 text-blue-100">Manage your personal information for faster bookings</p>
-                </div>
-              </div>
-            </div>
-            {msg && (
-              <div className={`mb-6 p-4 rounded-xl ${msg.startsWith('Error') ? 'bg-red-50 border-2 border-red-200 text-red-800' : 'bg-green-50 border-2 border-green-200 text-green-800'}`}>
-                <p className="font-medium">{msg}</p>
-              </div>
-            )}
-            <form onSubmit={onSubmit} className="space-y-6 bg-white rounded-2xl shadow-lg p-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1.5">Full Name</label>
-                  <input name="name" value={patient.name} onChange={onChange} className="w-full border border-gray-300 rounded-lg p-3" placeholder="Your name" />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1.5">Age</label>
-                  <input name="age" type="number" value={patient.age} onChange={onChange} className="w-full border border-gray-300 rounded-lg p-3" placeholder="Age" />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1.5">Gender</label>
-                  <select name="gender" value={patient.gender} onChange={onChange} className="w-full border border-gray-300 rounded-lg p-3">
-                    <option value="">Select</option>
-                    <option value="Male">Male</option>
-                    <option value="Female">Female</option>
-                    <option value="Other">Other</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1.5">Phone</label>
-                  <input name="phone" value={patient.phone} onChange={onChange} className="w-full border border-gray-300 rounded-lg p-3" placeholder="+91..." />
-                </div>
-                <div className="md:col-span-2">
-                  <label className="block text-xs font-semibold text-gray-700 mb-1.5">Address</label>
-                  <input name="address" value={patient.address} onChange={onChange} className="w-full border border-gray-300 rounded-lg p-3" placeholder="Street and locality" />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1.5">City</label>
-                  <input name="city" value={patient.city} onChange={onChange} className="w-full border border-gray-300 rounded-lg p-3" />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1.5">State</label>
-                  <input name="state" value={patient.state} onChange={onChange} className="w-full border border-gray-300 rounded-lg p-3" />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1.5">Blood Group</label>
-                  <input name="bloodGroup" value={patient.bloodGroup} onChange={onChange} className="w-full border border-gray-300 rounded-lg p-3" placeholder="O+, A-, ..." />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1.5">Allergies</label>
-                  <input name="allergies" value={patient.allergies} onChange={onChange} className="w-full border border-gray-300 rounded-lg p-3" placeholder="e.g. Peanuts, Dust" />
-                </div>
-              </div>
-              <div className="flex justify-end">
-                <button disabled={saving} className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded-lg transition-all duration-200">
-                  {saving ? 'Saving…' : 'Save Profile'}
-                </button>
-              </div>
-            </form>
-            </div>
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50">
+        <Header />
+        <DesktopSidebar />
+        <div className="py-8 px-4 sm:px-6 lg:px-8 md:ml-[var(--sidebar-width,14rem)]">
+          <div className="max-w-3xl mx-auto rounded-2xl bg-white shadow-lg">
+            <PatientProfileForm />
           </div>
         </div>
-      );
-    };
-    return <PatientProfileForm />;
+      </div>
+    );
   }
 
   // If user is not a doctor (and not a patient/hospital admin already handled), block access
