@@ -99,6 +99,8 @@ model PatientProfile {
   state       String?
   bloodGroup  String?  @map("blood_group")
   allergies   String?
+  whatsappOptIn Boolean @default(false) @map("whatsapp_opt_in")
+  whatsappOptInAt DateTime? @map("whatsapp_opt_in_at")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)

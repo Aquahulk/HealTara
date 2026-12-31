@@ -1229,6 +1229,7 @@ class ApiClient {
     state?: string;
     bloodGroup?: string;
     allergies?: string;
+    whatsappOptIn?: boolean;
   }): Promise<any> {
     return this.request('/api/patient/profile', {
       method: 'POST',

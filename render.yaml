@@ -32,4 +32,17 @@ services:
       - key: NODE_ENV
         value: production
       - key: PORT
-        value: 3001
+        value: 3001      - key: WHATSAPP_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_VERIFY_TOKEN
+        sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      - key: WHATSAPP_TEMPLATE_CONFIRMATION
+        value: appointment_confirmation
+      - key: WHATSAPP_TEMPLATE_REMINDER
+        value: appointment_reminder
+      - key: WHATSAPP_TEMPLATE_LANGUAGE
+        value: en

@@ -28,6 +28,7 @@ import { incrementTokenSpecialty, getAllWeights } from './learningStore';
 import { getQueue, setQueue, setCurrentToken } from './tokenQueueStore';
 import { seedSuggestions, mapQueryToSeedSpecialties } from './suggestionSeeds';
 import { getGeocache, setGeocache } from './geocache';
+import { whatsappHealth, verifyWebhook, verifyWebhookSignature, sendAppointmentConfirmation, sendAppointmentReminder } from './utils/whatsapp';
 
 // Fast in-memory caches to reduce latency on frequent searches
 const DOCTORS_CACHE_MS = 15 * 60 * 1000; // 15 minutes
@@ -373,7 +374,7 @@ const corsOptions = {
   credentials: true
 };
 app.use(cors(corsOptions));                                           // Allow cross-origin requests (frontend ↔ backend)
-app.use(express.json({ limit: '50mb' }));                   // Parse JSON request bodies with increased limit
+app.use(express.json({ limit: '50mb', verify: (req: any, _res, buf) => { req.rawBody = buf; } }));                   // Parse JSON request bodies with increased limit
 app.use(express.urlencoded({ limit: '50mb', extended: true })); // Parse URL-encoded bodies with increased limit
 
 // Cache public, non-personal GET listings at browser/CDN edge; everything else no-store.
@@ -1252,7 +1253,10 @@ app.get('/api/saved', authMiddleware, async (req: Request, res: Response) => {
 app.get('/api/patient/profile', authMiddleware, async (req: Request, res: Response) => {
   try {
     const userId = req.user!.userId;
-    const profile = await prisma.patientProfile.findUnique({ where: { userId } });
+    const profile: any = await prisma.patientProfile.findUnique({ where: { userId }, select: { id: true, userId: true, name: true, age: true, gender: true, phone: true, address: true, city: true, state: true, bloodGroup: true, allergies: true, createdAt: true, updatedAt: true } });
+    let whatsappOptIn = false;
+    try { const rows: any[] = await prisma.$queryRaw`SELECT whatsapp_opt_in FROM patient_profiles WHERE user_id = ${userId}`; whatsappOptIn = Boolean(rows?.[0]?.whatsapp_opt_in); } catch (_) {}
+    if (profile) profile.whatsappOptIn = whatsappOptIn;
     const fields = ['name','age','gender','phone','city','state','bloodGroup','allergies'] as const;
     const filled = profile ? fields.filter((f) => profile[f] !== null && profile[f] !== undefined && String(profile[f]).trim() !== '').length : 0;
     res.status(200).json({ ...(profile || {}), profileCompleteness: Math.round((filled / fields.length) * 100) });
@@ -1276,6 +1280,7 @@ app.post('/api/patient/profile', authMiddleware, async (req: Request, res: Respo
       state,
       bloodGroup,
       allergies,
+      whatsappOptIn,
     } = req.body || {};
 
     const clean = (v: any, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) || null : null);
@@ -1293,11 +1298,18 @@ app.post('/api/patient/profile', authMiddleware, async (req: Request, res: Respo
       bloodGroup: clean(bloodGroup, 10), allergies: clean(allergies, 500),
     };
 
-    const profile = await prisma.patientProfile.upsert({
+    const profile: any = await prisma.patientProfile.upsert({
       where: { userId },
       update: data,
       create: { userId, ...data },
+      select: { id: true, userId: true, name: true, age: true, gender: true, phone: true, address: true, city: true, state: true, bloodGroup: true, allergies: true, createdAt: true, updatedAt: true },
     });
+    if (typeof whatsappOptIn === 'boolean') {
+      try {
+        await prisma.$executeRaw`UPDATE patient_profiles SET whatsapp_opt_in = ${whatsappOptIn}, whatsapp_opt_in_at = ${whatsappOptIn ? new Date() : null} WHERE user_id = ${userId}`;
+        profile.whatsappOptIn = whatsappOptIn;
+      } catch (_) { profile.whatsappOptIn = false; profile.whatsappOptInPendingMigration = true; }
+    }
     res.status(200).json({ success: true, profile });
   } catch (error) {
     console.error('Error saving patient profile:', error);
@@ -1305,7 +1317,102 @@ app.post('/api/patient/profile', authMiddleware, async (req: Request, res: Respo
   }
 });
 
-// --- Get All Doctors Endpoint (Public) ---
+
+// --- WhatsApp Business Cloud API (ready-to-activate, utility only) ---
+async function notifyAppointmentWhatsApp(appointment: any, kind: 'confirmation' | 'reminder') {
+  try {
+    const patient: any = await prisma.patientProfile.findUnique({
+      where: { userId: appointment.patientId },
+      select: { name: true, phone: true },
+    });
+    if (!patient?.phone) return { status: 'skipped', reason: 'no_phone' };
+    let optedIn = false;
+    try {
+      const rows: any[] = await prisma.$queryRaw`SELECT whatsapp_opt_in FROM patient_profiles WHERE user_id = ${appointment.patientId}`;
+      optedIn = Boolean(rows?.[0]?.whatsapp_opt_in);
+    } catch (_) { return { status: 'skipped', reason: 'opt_in_column_pending_migration' }; }
+    const doctorProfile: any = await prisma.doctorProfile.findUnique({
+      where: { userId: appointment.doctorId },
+      select: { specialization: true, clinicName: true },
+    });
+    const details = {
+      patientPhone: patient.phone,
+      patientName: patient.name,
+      doctorName: doctorProfile?.clinicName || doctorProfile?.specialization || 'your doctor',
+      date: new Date(appointment.date).toISOString().slice(0, 10),
+      time: String(appointment.time || ''),
+      optedIn,
+    };
+    const result = kind === 'confirmation' ? await sendAppointmentConfirmation(details) : await sendAppointmentReminder(details);
+    console.log(`WhatsApp ${kind} appointment ${appointment.id}: ${result.status}${result.status !== 'sent' ? ' (' + (result as any).reason + ')' : ''}`);
+    return result;
+  } catch (e: any) {
+    console.warn('WhatsApp notify failed:', e?.message);
+    return { status: 'failed', reason: 'internal' };
+  }
+}
+
+app.get('/api/whatsapp/health', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).json({ ok: true, ...whatsappHealth() });
+});
+
+app.get('/api/whatsapp/webhook', (req: Request, res: Response) => {
+  const challenge = verifyWebhook(req.query as any);
+  if (challenge !== null) return res.status(200).send(challenge);
+  return res.status(403).json({ message: 'Webhook verification failed or WHATSAPP_VERIFY_TOKEN not set' });
+});
+
+app.post('/api/whatsapp/webhook', (req: Request, res: Response) => {
+  const signature = req.header('x-hub-signature-256');
+  if (!verifyWebhookSignature((req as any).rawBody || JSON.stringify(req.body || {}), signature)) {
+    return res.status(403).json({ message: 'Invalid signature' });
+  }
+  // Ack quickly; only log event types, never message content/PII.
+  try {
+    const entries = req.body?.entry || [];
+    for (const entry of entries) {
+      for (const change of entry?.changes || []) {
+        const value = change?.value || {};
+        if (value.statuses) console.log('WhatsApp status update:', value.statuses.map((s: any) => s.status).join(','));
+        if (value.messages) console.log('WhatsApp inbound message received (content not logged)');
+      }
+    }
+  } catch (_) {}
+  return res.status(200).json({ received: true });
+});
+
+app.post('/api/whatsapp/opt-in', authMiddleware, async (req: Request, res: Response) => {
+  const userId = req.user!.userId;
+  const optIn = req.body?.optIn === true;
+  try {
+    const existing = await prisma.patientProfile.findUnique({ where: { userId }, select: { id: true } });
+    if (!existing) return res.status(400).json({ message: 'Save your patient profile with phone number first' });
+    await prisma.$executeRaw`UPDATE patient_profiles SET whatsapp_opt_in = ${optIn}, whatsapp_opt_in_at = ${optIn ? new Date() : null} WHERE user_id = ${userId}`;
+    return res.status(200).json({ success: true, whatsappOptIn: optIn });
+  } catch (_) {
+    return res.status(503).json({ message: 'WhatsApp opt-in pending database migration' });
+  }
+});
+
+// Admin-triggered reminder run for tomorrow's appointments (opted-in only).
+app.post('/api/whatsapp/reminders/run', authMiddleware, async (req: Request, res: Response) => {
+  if (req.user!.role !== 'ADMIN') return res.status(403).json({ message: 'Admin only' });
+  const tomorrow = new Date(); tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  const dayStart = new Date(Date.UTC(tomorrow.getUTCFullYear(), tomorrow.getUTCMonth(), tomorrow.getUTCDate()));
+  const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000 - 1);
+  const appointments = await prisma.appointment.findMany({
+    where: { date: { gte: dayStart, lte: dayEnd }, status: { not: 'CANCELLED' } },
+    take: 500,
+  });
+  let sent = 0, skipped = 0, failed = 0;
+  for (const a of appointments) {
+    const r: any = await notifyAppointmentWhatsApp(a, 'reminder');
+    if (r.status === 'sent') sent++; else if (r.status === 'failed') failed++; else skipped++;
+  }
+  return res.status(200).json({ success: true, total: appointments.length, sent, skipped, failed });
+});
+
 // --- Get All Doctors Endpoint (Public) ---
 app.get('/api/doctors', async (req: Request, res: Response) => {
   try {
@@ -2108,6 +2215,7 @@ app.post('/api/appointments', authMiddleware, async (req: Request, res: Response
       broadcastPatientEvent(Number(patientId), 'appointment-booked', { doctorId: Number(doctorId), appointmentId: newAppointment.id });
     } catch (_) {}
 
+    notifyAppointmentWhatsApp(newAppointment, 'confirmation').catch(() => {});
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.status(201).json({ message: 'Appointment booked successfully', appointment: newAppointment });
   } catch (error) {

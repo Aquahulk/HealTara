@@ -13,6 +13,7 @@ export default function PatientProfileForm() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const [whatsappOptIn, setWhatsappOptIn] = useState(false);
 
   useEffect(() => {
     apiClient.getPatientProfile()
@@ -49,7 +50,7 @@ export default function PatientProfileForm() {
       await apiClient.savePatientProfile({
         name: form.name.trim(), age, gender: form.gender, phone: form.phone.trim(),
         address: form.address.trim(), city: form.city.trim(), state: form.state.trim(),
-        bloodGroup: form.bloodGroup, allergies: form.allergies.trim(),
+        bloodGroup: form.bloodGroup, allergies: form.allergies.trim(), whatsappOptIn,
       });
       setMessage("Profile saved. Doctors can now see your basic details before your visit.");
     } catch {
@@ -95,6 +96,11 @@ export default function PatientProfileForm() {
         <div className="sm:col-span-2"><label className={labelCls} htmlFor="pp-allergies">Allergies / important medical notes</label>
           <textarea id="pp-allergies" className={inputCls} value={form.allergies} onChange={set("allergies")} rows={3} placeholder="e.g. Penicillin allergy, diabetes, BP" /></div>
       </div>
+
+      <label className="mt-6 flex items-start gap-3 rounded-xl bg-green-50 p-4 text-sm text-gray-800">
+        <input type="checkbox" className="mt-0.5 h-4 w-4 accent-green-600" checked={whatsappOptIn} onChange={(e) => setWhatsappOptIn(e.target.checked)} />
+        <span><strong>WhatsApp appointment updates</strong><br />Send my appointment confirmation and reminder on WhatsApp to the phone number above. Utility messages only, no offers or spam. You can turn this off anytime.</span>
+      </label>
 
       {message && <p role="status" className="mt-4 rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-800">{message}</p>}
       <button type="submit" disabled={saving} className="mt-6 w-full rounded-xl bg-teal-600 py-3 font-semibold text-white hover:bg-teal-700 disabled:opacity-60 sm:w-auto sm:px-8">
