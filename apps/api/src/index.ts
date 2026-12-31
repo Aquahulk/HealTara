@@ -3006,7 +3006,7 @@ app.get('/api/doctors/:doctorId/details', authMiddleware, async (req: Request, r
         where: { adminId: requesterId },
         select: { id: true }
       });
-      const adminHospitalIds = adminHospitals.map(h => h.id);
+      const adminHospitalIds = adminHospitals.map((h: any) => h.id);
       
       // Check if doctor is in any of admin's hospitals
       const isInAdminHospital = user.hospitalMemberships.some((m: any) => 
@@ -3055,7 +3055,7 @@ app.get('/api/doctors/:doctorId/appointments', authMiddleware, async (req: Reque
           where: { adminId: requesterId },
           select: { id: true }
         });
-        const adminHospitalIds = adminHospitals.map(h => h.id);
+        const adminHospitalIds = adminHospitals.map((h: any) => h.id);
         
         const membership = await prisma.hospitalDoctor.findFirst({
           where: { 
@@ -5580,7 +5580,7 @@ app.get('/api/hospitals/:hospitalId/doctors', async (req: Request, res: Response
     });
     
     // Filter out suspended/inactive doctors
-    const activeDoctors = doctorLinks.filter(link => 
+    const activeDoctors = doctorLinks.filter((link: any) => 
       link.doctor.status === 'ACTIVE' && hospital.status === 'ACTIVE'
     );
     
