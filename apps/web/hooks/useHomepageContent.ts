@@ -7,16 +7,15 @@ import { apiClient } from '@/lib/api';
 import { HomepageContent, DEFAULT_HOMEPAGE_CONTENT } from '@/lib/homepage-content';
 
 export function useHomepageContent() {
-  const [content, setContent] = useState<HomepageContent | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [content, setContent] = useState<HomepageContent | null>(DEFAULT_HOMEPAGE_CONTENT);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     // Load content from API (admin-managed)
     const loadContent = async () => {
       try {
-        setLoading(true);
-        setError(null);
+        setError(null); // non-blocking: default content already rendered
         
         console.log('🔍 Homepage Hook - Loading content from API...');
         

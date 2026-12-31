@@ -342,13 +342,18 @@ class ApiClient {
       // 🌐 HTTP REQUEST - Make the actual request to the server
       // ============================================================================
       let response: Response;
+      const isGet = !options.method || options.method === 'GET';
+      const timeoutSignal = isGet && typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
+        ? (AbortSignal as any).timeout(8000) : options.signal;
       try {
         response = await fetch(primaryUrl, {
           ...options,
           headers,
+          signal: timeoutSignal,
           cache: 'no-store',
         });
       } catch (networkErr: any) {
+        if (networkErr?.name === 'TimeoutError' || networkErr?.name === 'AbortError') throw networkErr;
         // Network failure (CORS redirect, DNS, etc.). Try relative URL as fallback.
         if (this.baseURL && this.baseURL.startsWith('http')) {
           response = await fetch(fallbackUrl, {
@@ -444,7 +449,7 @@ class ApiClient {
       }
       // If proxy returned unexpected shape, try direct backend
       if (this.baseURL) {
-        const direct = await fetch(`${this.baseURL}/api/doctors?${query}`, { headers: { 'Content-Type': 'application/json' } }).then(r => r.json()).catch(() => null);
+        const direct = await fetch(`${this.baseURL}/api/doctors?${query}`, { headers: { 'Content-Type': 'application/json' }, signal: (typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal) ? (AbortSignal as any).timeout(8000) : undefined }).then(r => r.json()).catch(() => null);
         if (direct && direct.success && Array.isArray(direct.data)) return direct.data;
       }
       return Array.isArray(response) ? response : [];
@@ -452,7 +457,7 @@ class ApiClient {
       // Final fallback: direct backend call
       if (this.baseURL) {
         try {
-          const direct = await fetch(`${this.baseURL}/api/doctors?${query}`, { headers: { 'Content-Type': 'application/json' } }).then(r => r.json());
+          const direct = await fetch(`${this.baseURL}/api/doctors?${query}`, { headers: { 'Content-Type': 'application/json' }, signal: (typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal) ? (AbortSignal as any).timeout(8000) : undefined }).then(r => r.json());
           if (direct && direct.success && Array.isArray(direct.data)) return direct.data;
         } catch {}
       }
@@ -736,14 +741,14 @@ class ApiClient {
         return (response as any).data;
       }
       if (this.baseURL) {
-        const direct = await fetch(`${this.baseURL}/api/hospitals?${query}`, { headers: { 'Content-Type': 'application/json' } }).then(r => r.json()).catch(() => null);
+        const direct = await fetch(`${this.baseURL}/api/hospitals?${query}`, { headers: { 'Content-Type': 'application/json' }, signal: (typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal) ? (AbortSignal as any).timeout(8000) : undefined }).then(r => r.json()).catch(() => null);
         if (direct && direct.success && Array.isArray(direct.data)) return direct.data;
       }
       return Array.isArray(response) ? response : [];
     } catch {
       if (this.baseURL) {
         try {
-          const direct = await fetch(`${this.baseURL}/api/hospitals?${query}`, { headers: { 'Content-Type': 'application/json' } }).then(r => r.json());
+          const direct = await fetch(`${this.baseURL}/api/hospitals?${query}`, { headers: { 'Content-Type': 'application/json' }, signal: (typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal) ? (AbortSignal as any).timeout(8000) : undefined }).then(r => r.json());
           if (direct && direct.success && Array.isArray(direct.data)) return direct.data;
         } catch {}
       }

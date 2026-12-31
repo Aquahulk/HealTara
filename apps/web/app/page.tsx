@@ -553,7 +553,7 @@ export default function HomePage() {
         const cachedData = typeof window !== 'undefined' ? localStorage.getItem('homepage_cache_v2') : null;
         const cacheTimestamp = typeof window !== 'undefined' ? localStorage.getItem('homepage_cache_v2_timestamp') : null;
         const CACHE_DURATION = 30 * 1000; // 30 seconds — keeps homepage fast but shows approvals quickly
-        if (cachedData && cacheTimestamp && (Date.now() - parseInt(cacheTimestamp)) < CACHE_DURATION) {
+        if (cachedData) { // stale-while-revalidate: show cached instantly, refresh in background
           const parsed = JSON.parse(cachedData);
           const ch = Array.isArray(parsed?.hospitals) ? parsed.hospitals : [];
           const cd = Array.isArray(parsed?.doctors) ? parsed.doctors : [];
@@ -594,10 +594,11 @@ export default function HomePage() {
       setTimeout(() => setLoading(false), 10000);
     };
 
+    const safety = setTimeout(() => setLoading(false), 8000); // never block shell >8s
     loadData();
     const unbindAppt = onAppointmentUpdates(() => loadData());
     const unbindSlot = onSlotUpdates(() => loadData());
-    return () => { unbindAppt(); unbindSlot(); };
+    return () => { clearTimeout(safety); unbindAppt(); unbindSlot(); };
   }, []);
 
   useRatingUpdates(() => {
@@ -707,16 +708,6 @@ export default function HomePage() {
     { label: "Reviews", value: homepageContent?.trustedBy?.stats?.reviews || 10000, icon: Star },
   ];
 
-  if (loading || contentLoading) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-white via-emerald-50 to-blue-50 flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" />
-          <p className="text-gray-500 text-sm font-medium">Loading healthcare providers…</p>
-        </div>
-      </div>
-    );
-  }
 
   if (contentError) console.error('Homepage content error:', contentError);
 
@@ -737,6 +728,21 @@ export default function HomePage() {
 
           </div>
         </section>
+
+        {(loading || contentLoading) && doctors.length === 0 && hospitals.length === 0 && (
+          <section aria-label="Loading healthcare providers" className="px-4 py-6 lg:mr-[31vw]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 animate-pulse">
+              {[0,1,2,3].map(i => (
+                <div key={i} className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+                  <div className="h-4 w-2/3 rounded bg-gray-200" />
+                  <div className="mt-3 h-3 w-1/2 rounded bg-gray-100" />
+                  <div className="mt-4 h-9 w-full rounded-lg bg-emerald-50" />
+                </div>
+              ))}
+            </div>
+            <p className="mt-3 text-center text-sm text-gray-500">Loading healthcare providers…</p>
+          </section>
+        )}
 
         {/* ── FIXED MAP PANEL — right side, full viewport height ── */}
         {showMap && (
