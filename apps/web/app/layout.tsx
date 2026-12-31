@@ -27,6 +27,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="overflow-x-hidden">
+      <head>
+        <link rel="preconnect" href="https://healtara.onrender.com" crossOrigin="anonymous" />
+        <link rel="dns-prefetch" href="https://healtara.onrender.com" />
+      </head>
       <body className={`${inter.className} overflow-x-hidden`}>
         <AuthProvider>
           <MobileProvider>

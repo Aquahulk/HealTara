@@ -21,6 +21,7 @@ import { authMiddleware } from './middleware/authMiddleware';        // Custom m
 import multer from 'multer';
 import path from 'path';
 import { createServer } from 'http';
+import { gzipSync } from 'zlib';
 import { Server as SocketIOServer } from 'socket.io';
 import { mapQueryToSpecialties, suggestFromDoctors } from './conditionSpecialtyMap';
 import { incrementTokenSpecialty, getAllWeights } from './learningStore';
@@ -375,11 +376,46 @@ app.use(cors(corsOptions));                                           // Allow c
 app.use(express.json({ limit: '50mb' }));                   // Parse JSON request bodies with increased limit
 app.use(express.urlencoded({ limit: '50mb', extended: true })); // Parse URL-encoded bodies with increased limit
 
-// Disable caching on all API responses — ensures fresh data on every request
-app.use('/api', (_req, res, next) => {
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('Expires', '0');
+// Cache public, non-personal GET listings at browser/CDN edge; everything else no-store.
+const PUBLIC_CACHEABLE: Array<[RegExp, number]> = [
+  [/^\/api\/homepage$/, 300],
+  [/^\/api\/doctors$/, 60],
+  [/^\/api\/hospitals$/, 60],
+  [/^\/api\/search\//, 30],
+];
+app.use('/api', (req, res, next) => {
+  const hit = req.method === 'GET' && !req.headers.authorization
+    ? PUBLIC_CACHEABLE.find(([re]) => re.test(String(req.originalUrl || req.path).split('?')[0])) : undefined;
+  if (hit) {
+    res.setHeader('Cache-Control', `public, max-age=${hit[1]}, s-maxage=${hit[1]}, stale-while-revalidate=300`);
+    res.removeHeader('Pragma'); res.removeHeader('Expires');
+  } else {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+  }
+  next();
+});
+
+// Free gzip compression using Node zlib (no new dependency). JSON/text >1KB only.
+app.use((req, res, next) => {
+  if (!/\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) return next();
+  const origSend = res.send.bind(res);
+  (res as any).send = (body: any) => {
+    try {
+      const type = String(res.getHeader('Content-Type') || '');
+      if (typeof body === 'string' && body.length > 1024 && /json|text/.test(type) && !res.getHeader('Content-Encoding')) {
+        const gz = gzipSync(Buffer.from(body));
+        if (gz.length < body.length) {
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Vary', 'Accept-Encoding');
+          res.removeHeader('Content-Length');
+          return origSend(gz);
+        }
+      }
+    } catch (_) { /* fall through uncompressed */ }
+    return origSend(body);
+  };
   next();
 });
 
@@ -2513,6 +2549,23 @@ const DEFAULT_HOMEPAGE_CONTENT = {
   hero: { slides: [{ title: 'Find trusted doctors near you', subtitle: 'Book appointments with verified doctors and hospitals.', ctaText: 'Find a Doctor', ctaLink: '/doctors' }] },
   trustedBy: { title: 'Trusted healthcare, made simple', subtitle: 'Search doctors, compare hospitals, and book in minutes.', stats: { doctors: 0, patients: 0, cities: 0 } },
 };
+
+// Strip large inline data-URIs (e.g. 1.7MB base64 logo) from homepage payload.
+function sanitizeHomepageContent(value: any, key = ''): any {
+  if (typeof value === 'string') {
+    if (value.startsWith('data:') && value.length > 2048) {
+      return /logo/i.test(key) ? '/logo.svg' : null;
+    }
+    return value;
+  }
+  if (Array.isArray(value)) return value.map((v) => sanitizeHomepageContent(v, key));
+  if (value && typeof value === 'object') {
+    const out: any = {};
+    for (const [k, v] of Object.entries(value)) out[k] = sanitizeHomepageContent(v, k);
+    return out;
+  }
+  return value;
+}
 app.get('/api/homepage', async (req: Request, res: Response) => {
   try {
     const now = Date.now();
@@ -2535,7 +2588,7 @@ app.get('/api/homepage', async (req: Request, res: Response) => {
     
     try {
       const content = JSON.parse(latest.details);
-      cachedHomepage = content || {};
+      cachedHomepage = sanitizeHomepageContent(content || {});
       lastHomepageFetch = now;
       console.log('🔍 API - Parsed and cached homepage content');
       return res.status(200).json(cachedHomepage);
@@ -2566,7 +2619,7 @@ app.patch('/api/admin/homepage-content', authMiddleware, adminMiddleware, async 
     });
     
     // Invalidate cache on update
-    cachedHomepage = payload;
+    cachedHomepage = sanitizeHomepageContent(payload);
     lastHomepageFetch = Date.now();
     
     console.log('🔍 API - Homepage content saved and cache updated');
