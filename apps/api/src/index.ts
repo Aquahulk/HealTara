@@ -31,6 +31,7 @@ import { getGeocache, setGeocache } from './geocache';
 import { whatsappHealth, verifyWebhook, verifyWebhookSignature, sendAppointmentConfirmation, sendAppointmentReminder } from './utils/whatsapp';
 import { getJwtSecret, sanitizeJsonResponses, isAllowedOrigin, securityHeaders, rateLimit, clampPage, clampPageSize } from './utils/security';
 import { verifyFirebaseIdToken, phonesMatch } from './utils/firebaseAuth';
+import { telegramConfigured, verifyTelegramSecret, telegramAllowed, sendTelegram, telegramReply } from './utils/telegram';
 
 // Fast in-memory caches to reduce latency on frequent searches
 const DOCTORS_CACHE_MS = 15 * 60 * 1000; // 15 minutes
@@ -1465,6 +1466,23 @@ async function notifyAppointmentWhatsApp(appointment: any, kind: 'confirmation' 
     return { status: 'failed', reason: 'internal' };
   }
 }
+
+
+app.get('/api/telegram/health', (_req: Request, res: Response) => res.json({ ok: true, configured: telegramConfigured() }));
+app.post('/api/telegram/webhook', async (req: Request, res: Response) => {
+  if (!verifyTelegramSecret(req.header('x-telegram-bot-api-secret-token'))) return res.status(403).json({ message: 'Invalid secret' });
+  const msg = req.body?.message || req.body?.edited_message;
+  const chatId = msg?.chat?.id, userId = msg?.from?.id, text = String(msg?.text || '');
+  if (!chatId || !text) return res.json({ received: true });
+  if (!telegramAllowed(chatId, userId)) return res.json({ received: true, ignored: true });
+  let counts: any;
+  if (text.trim().toLowerCase().startsWith('/status')) {
+    try { counts = { doctors: await prisma.user.count({ where: { role: 'DOCTOR' } }), hospitals: await prisma.hospital.count(), appointments: await prisma.appointment.count() }; } catch (_) {}
+  }
+  const reply = telegramReply(text, counts) || (msg.chat.type === 'private' ? 'Got it ✅ Send /help for HealTara commands.' : null);
+  if (reply) { try { await sendTelegram(chatId, reply, msg.message_id); } catch (_) {} }
+  return res.json({ received: true });
+});
 
 app.get('/api/whatsapp/health', (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
