@@ -1,15 +1,18 @@
 "use client";
 
-import React from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { 
-  X, MapPin, Stethoscope, Building2, Globe, Calendar, Star, Award,
-  Clock, Shield, CheckCircle, ArrowRight, Phone, Users, Activity,
-  ExternalLink, Navigation, Heart
+// Right-side detail panel (desktop) / full-screen detail sheet (mobile).
+// This is the ONLY detail surface opened from a homepage doctor/hospital
+// card click — no modal/popup. No spring/opacity animation loop: it mounts
+// once per selected entity and stays stable (flicker fix 2027-01-01).
+
+import React, { useEffect } from "react";
+import {
+  X, MapPin, Stethoscope, Building2, Calendar, Clock, Shield,
+  ExternalLink, Navigation, Phone, Languages, CreditCard, Users,
 } from "lucide-react";
 import Link from "next/link";
 import { EnhancedRatingDisplay } from "./SimpleRatingDisplay";
-import { doctorMicrositeUrl, hospitalMicrositeUrl, customSubdomainUrl, shouldUseSubdomainNav } from "@/lib/subdomain";
+import { doctorMicrositeUrl, customSubdomainUrl, shouldUseSubdomainNav } from "@/lib/subdomain";
 import SaveButton from "./SaveButton";
 
 interface EntityInfoPopupProps {
@@ -20,197 +23,221 @@ interface EntityInfoPopupProps {
   top?: number;
 }
 
+const toList = (v: any): string[] =>
+  Array.isArray(v) ? v.filter(Boolean).map(String)
+  : typeof v === "string" && v.trim() ? v.split(",").map((x) => x.trim()).filter(Boolean)
+  : [];
+
 export default function EntityInfoPopup({ entity, type, onClose, onBook, top = 64 }: EntityInfoPopupProps) {
+  useEffect(() => {
+    if (!entity || !type) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [entity, type, onClose]);
+
   if (!entity || !type) return null;
 
   const isDoctor = type === "doctor";
-  const profile = isDoctor ? entity.doctorProfile : (entity.profile?.general || {});
-  
-  // Doctor name
-  const name = isDoctor 
-    ? (profile?.clinicName || profile?.name || entity.email?.split('@')[0]?.replace(/^(dr|doc)[\._-]?/i, '').replace(/[._-]/g, ' ').replace(/\d{3,}/g, '').trim() || 'Doctor')
-    : (entity.name || 'Hospital');
-  
-  const image = isDoctor ? profile?.profileImage : (profile?.logoUrl || entity.logoUrl);
-  const specialization = isDoctor ? (profile?.specialization || "General Practitioner") : "Multi-Specialty Hospital";
-  const location = isDoctor ? [profile?.city, profile?.state].filter(Boolean).join(', ') : [entity.city, entity.state].filter(Boolean).join(', ');
-  const experience = isDoctor ? profile?.experience : null;
-  const fee = isDoctor ? profile?.consultationFee : null;
-  const slug = isDoctor ? profile?.slug : entity.subdomain;
-  const phone = isDoctor ? profile?.phone : entity.phone;
-  const about = isDoctor ? profile?.about : (profile?.description || entity.description);
-  const services = isDoctor ? (profile?.services || []) : [];
-  const qualifications = isDoctor ? profile?.qualifications : null;
-  const clinicAddress = isDoctor ? profile?.clinicAddress : entity.address;
-  const lat = isDoctor ? profile?.latitude : entity.latitude;
-  const lon = isDoctor ? profile?.longitude : entity.longitude;
+  const profile = isDoctor ? (entity.doctorProfile || {}) : (entity.profile?.general || {});
 
-  // Hospital-specific
+  const toTitle = (s: string) =>
+    s.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).trim();
+  // Doctor name: real name -> slug -> email handle. Never clinicName.
+  const name = isDoctor
+    ? (entity.name || (profile.slug ? toTitle(profile.slug) : toTitle(String(entity.email || "Doctor").split("@")[0])))
+    : (entity.name || "Hospital");
+  const initials = name.replace(/^Dr\.?\s*/i, "").split(/\s+/).slice(0, 2)
+    .map((w: string) => w[0]).join("").toUpperCase() || "HT";
+
+  const image = isDoctor ? profile.profileImage : (profile.logoUrl || entity.logoUrl);
+  const specialization = isDoctor ? (profile.specialization || "Specialist") : "Multi-Specialty Hospital";
+  const qualifications = isDoctor ? profile.qualifications : null;
+  const verified = isDoctor
+    ? (profile.verificationStatus === "APPROVED" || profile.isVerified === true)
+    : true;
+  const experience = isDoctor ? profile.experience : null;
+  const fee = isDoctor ? profile.consultationFee : null;
+  const hospital = isDoctor ? entity.hospital : null;
+  const clinicName = isDoctor ? profile.clinicName : null;
+  const location = isDoctor
+    ? [profile.city, profile.state].filter(Boolean).join(", ")
+    : [entity.city, entity.state].filter(Boolean).join(", ");
+  const address = isDoctor ? profile.clinicAddress : entity.address;
+  const phone = isDoctor ? profile.phone : entity.phone;
+  const languages = toList(profile.languages ?? entity.languages);
+  const cashless = toList(profile.cashlessInsurers ?? entity.cashlessInsurers);
+  const nextSlot = entity.nextSlot ?? profile.nextSlot;
+  const queue = entity.queueCount ?? profile.queueCount;
+  const about = isDoctor ? profile.about : (profile.description || entity.description);
+  const services: string[] = isDoctor ? toList(profile.services) : [];
+  const slug = isDoctor ? profile.slug : entity.subdomain;
+  const lat = isDoctor ? profile.latitude : entity.latitude;
+  const lon = isDoctor ? profile.longitude : entity.longitude;
   const deptCount = !isDoctor ? (entity._count?.departments || 0) : 0;
-  const docCount = !isDoctor ? (entity._count?.doctors || 0) : 0;
+  const docCount = !isDoctor ? (entity._count?.doctors ?? entity.doctors?.length ?? 0) : 0;
+
+  const profileHref = isDoctor
+    ? (slug ? (shouldUseSubdomainNav() ? doctorMicrositeUrl(slug) : `/doctor-site/${slug}`)
+        : hospital ? `/hospital-site/${hospital.id}` : null)
+    : (slug && shouldUseSubdomainNav() ? customSubdomainUrl(slug) : `/hospital-site/${entity.id}`);
+
+  const row = (icon: React.ReactNode, label: string, value: React.ReactNode) => (
+    <div className="flex items-start gap-2.5 text-sm">
+      <span className="mt-0.5 shrink-0 text-teal-700">{icon}</span>
+      <p className="min-w-0 text-slate-700">
+        <span className="font-semibold text-slate-900">{label}: </span>{value}
+      </p>
+    </div>
+  );
+  const notListed = <span className="text-slate-500">Not listed yet</span>;
 
   return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0, x: 30 }}
-        animate={{ opacity: 1, x: 0 }}
-        exit={{ opacity: 0, x: 30 }}
-        transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-        className="hidden lg:flex fixed right-0 w-[31vw] z-40 flex-col bg-white shadow-2xl border-l border-gray-200 overflow-hidden"
-        style={{ top: `${top}px`, height: `calc(100vh - ${top}px)` }}
-      >
-        {/* Header */}
-        <div className="relative flex-shrink-0">
-          <div className={`h-28 ${isDoctor ? 'bg-gradient-to-br from-emerald-600 via-teal-600 to-blue-700' : 'bg-gradient-to-br from-indigo-600 via-purple-600 to-blue-800'}`}>
-            {/* Decorative circles */}
-            <div className="absolute inset-0 opacity-10">
-              <div className="absolute top-2 right-8 w-20 h-20 bg-white rounded-full" />
-              <div className="absolute -bottom-4 left-12 w-16 h-16 bg-white rounded-full" />
-            </div>
-          </div>
-          
-          {/* Close */}
-          <button onClick={onClose}
-            className="absolute top-3 right-3 p-2 bg-black/20 hover:bg-black/40 text-white rounded-full transition-colors z-10 backdrop-blur-sm">
-            <X className="w-4 h-4" />
+    <aside
+      key={`${type}-${entity.id}`}
+      role="dialog" aria-modal="false"
+      aria-label={`${isDoctor ? "Dr. " : ""}${name} details`}
+      className="fixed right-0 z-50 flex w-full flex-col overflow-hidden border-l border-slate-200 bg-white text-slate-900 shadow-2xl sm:w-[440px] lg:w-[31vw]"
+      style={{ top: 0, height: "100dvh", paddingTop: top }}
+    >
+      {/* Header */}
+      <div className="relative shrink-0 bg-slate-900 px-5 pb-5 pt-4 text-white">
+        <div className="absolute right-3 top-3 flex items-center gap-2">
+          <SaveButton entityType={isDoctor ? "doctor" : "hospital"} entityId={entity.id} />
+          <button onClick={onClose} aria-label="Close details"
+            className="grid min-h-[44px] min-w-[44px] place-items-center rounded-full bg-white/15 font-semibold text-white transition hover:bg-white/25">
+            <X className="h-5 w-5" />
           </button>
-
-          {/* Save */}
-          <div className="absolute top-3 right-12 z-10">
-            <SaveButton entityType={isDoctor ? "doctor" : "hospital"} entityId={entity.id} />
-          </div>
-
-          {/* Avatar */}
-          <div className="absolute -bottom-8 left-5">
-            <div className="w-20 h-20 rounded-2xl overflow-hidden border-4 border-white shadow-lg bg-white">
-              {image ? (
-                <img src={image} alt={name} className="w-full h-full object-cover" />
-              ) : (
-                <div className={`w-full h-full flex items-center justify-center text-3xl ${isDoctor ? 'bg-emerald-50' : 'bg-indigo-50'}`}>
-                  {isDoctor ? "👨‍⚕️" : "🏥"}
-                </div>
-              )}
-            </div>
-          </div>
         </div>
-
-        {/* Scrollable content */}
-        <div className="flex-1 overflow-y-auto pt-12 px-5 pb-5">
-          {/* Name + specialty */}
-          <div className="mb-4">
-            <h2 className="text-lg font-bold text-gray-900 leading-tight">{isDoctor ? `Dr. ${name}` : name}</h2>
-            <div className="flex items-center gap-1.5 mt-1">
-              {isDoctor ? <Stethoscope className="w-3.5 h-3.5 text-emerald-500" /> : <Building2 className="w-3.5 h-3.5 text-indigo-500" />}
-              <span className="text-xs font-semibold text-gray-600">{specialization}</span>
-            </div>
-            {qualifications && <p className="text-[11px] text-gray-500 mt-0.5">{qualifications}</p>}
-          </div>
-
-          {/* Rating */}
-          <div className="mb-4">
-            <EnhancedRatingDisplay entityType={isDoctor ? "doctor" : "hospital"} entityId={String(entity.id)} size="sm" />
-          </div>
-
-          {/* Quick Stats */}
-          <div className="grid grid-cols-3 gap-2 mb-4">
-            {isDoctor ? (
-              <>
-                {experience && <div className="bg-blue-50 rounded-lg p-2 text-center border border-blue-100"><div className="text-sm font-black text-blue-700">{experience}+</div><div className="text-[8px] text-blue-500 font-bold uppercase">Years</div></div>}
-                {fee && <div className="bg-emerald-50 rounded-lg p-2 text-center border border-emerald-100"><div className="text-sm font-black text-emerald-700">₹{fee}</div><div className="text-[8px] text-emerald-500 font-bold uppercase">Fee</div></div>}
-                <div className="bg-purple-50 rounded-lg p-2 text-center border border-purple-100"><div className="text-sm font-black text-purple-700">⚡</div><div className="text-[8px] text-purple-500 font-bold uppercase">Available</div></div>
-              </>
-            ) : (
-              <>
-                <div className="bg-blue-50 rounded-lg p-2 text-center border border-blue-100"><div className="text-sm font-black text-blue-700">{deptCount}</div><div className="text-[8px] text-blue-500 font-bold uppercase">Depts</div></div>
-                <div className="bg-emerald-50 rounded-lg p-2 text-center border border-emerald-100"><div className="text-sm font-black text-emerald-700">{docCount}</div><div className="text-[8px] text-emerald-500 font-bold uppercase">Doctors</div></div>
-                <div className="bg-purple-50 rounded-lg p-2 text-center border border-purple-100"><div className="text-sm font-black text-purple-700">24/7</div><div className="text-[8px] text-purple-500 font-bold uppercase">Open</div></div>
-              </>
-            )}
-          </div>
-
-          {/* Details Section */}
-          <div className="space-y-2.5 mb-4">
-            {location && (
-              <div className="flex items-start gap-2.5 text-sm text-gray-700">
-                <MapPin className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-                <div>
-                  <p className="font-medium text-gray-800">{location}</p>
-                  {clinicAddress && <p className="text-xs text-gray-500">{clinicAddress}</p>}
-                </div>
-              </div>
-            )}
-            {phone && (
-              <div className="flex items-center gap-2.5 text-sm text-gray-700">
-                <Phone className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                <span>{phone}</span>
-              </div>
-            )}
-            {!isDoctor && (
-              <div className="flex items-center gap-2.5 text-sm text-gray-700">
-                <Shield className="w-4 h-4 text-blue-500 flex-shrink-0" />
-                <span className="font-medium">Verified & Approved</span>
-              </div>
-            )}
-          </div>
-
-          {/* About */}
-          {about && (
-            <div className="mb-4">
-              <h4 className="text-xs font-bold text-gray-900 mb-1 uppercase tracking-wider">About</h4>
-              <p className="text-xs text-gray-600 leading-relaxed">{typeof about === 'string' ? about.slice(0, 300) : ''}{about && about.length > 300 ? '…' : ''}</p>
+        <div className="flex items-start gap-4 pr-24">
+          {image ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={image} alt={name} className="h-20 w-20 shrink-0 rounded-xl object-cover ring-2 ring-white/40" />
+          ) : (
+            <div aria-hidden className="grid h-20 w-20 shrink-0 place-items-center rounded-xl bg-teal-700 text-2xl font-bold tracking-wide text-white ring-2 ring-white/40">
+              {initials}
             </div>
           )}
-
-          {/* Services */}
-          {services.length > 0 && (
-            <div className="mb-4">
-              <h4 className="text-xs font-bold text-gray-900 mb-1.5 uppercase tracking-wider">Services</h4>
-              <div className="flex flex-wrap gap-1.5">
-                {services.slice(0, 8).map((s: string, i: number) => (
-                  <span key={i} className="bg-gray-100 text-gray-700 text-[10px] font-medium px-2 py-1 rounded-md border border-gray-200">{s}</span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Directions */}
-          {Number.isFinite(lat) && Number.isFinite(lon) && (
-            <a href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`} target="_blank" rel="noopener noreferrer"
-              className="flex items-center justify-center gap-2 mb-4 py-2 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg text-blue-700 text-xs font-bold transition-colors">
-              <Navigation className="w-3.5 h-3.5" /> Get Directions
-            </a>
-          )}
-        </div>
-
-        {/* Fixed bottom actions */}
-        <div className="flex-shrink-0 px-5 py-3 border-t border-gray-200 bg-gray-50">
-          <div className="flex gap-2">
-            {isDoctor ? (
-              <>
-                <Link 
-                  href={slug ? (shouldUseSubdomainNav() ? doctorMicrositeUrl(slug) : `/doctor-site/${slug}`) : "#"}
-                  className="flex-1 bg-white hover:bg-gray-50 text-gray-700 font-bold py-2.5 px-3 rounded-lg text-xs text-center border border-gray-200 transition-colors flex items-center justify-center gap-1.5"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" /> Full Profile
-                </Link>
-                <button 
-                  onClick={() => onBook?.(entity)}
-                  className="flex-1 bg-gradient-to-r from-emerald-600 to-blue-600 hover:from-emerald-700 hover:to-blue-700 text-white font-bold py-2.5 px-3 rounded-lg text-xs shadow-sm transition-all flex items-center justify-center gap-1.5"
-                >
-                  <Calendar className="w-3.5 h-3.5" /> Book Now
-                </button>
-              </>
-            ) : (
-              <Link 
-                href={slug ? (shouldUseSubdomainNav() ? customSubdomainUrl(slug) : `/hospital-site/${entity.id}`) : `/hospital-site/${entity.id}`}
-                className="w-full bg-gradient-to-r from-indigo-600 to-purple-700 hover:from-indigo-700 hover:to-purple-800 text-white font-bold py-2.5 px-4 rounded-lg text-xs text-center shadow-md transition-all flex items-center justify-center gap-2"
-              >
-                Visit Hospital <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
+          <div className="min-w-0 pt-1">
+            <h2 className="text-xl font-bold leading-tight text-white">{isDoctor ? `Dr. ${name}` : name}</h2>
+            <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-teal-200">
+              {isDoctor ? <Stethoscope className="h-4 w-4 shrink-0" /> : <Building2 className="h-4 w-4 shrink-0" />}
+              {specialization}
+            </p>
+            {qualifications && <p className="mt-0.5 text-sm text-slate-200">{qualifications}</p>}
+            {verified && (
+              <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                <Shield className="h-3 w-3" /> Verified
+              </span>
             )}
           </div>
         </div>
-      </motion.div>
-    </AnimatePresence>
+      </div>
+
+      {/* Scrollable details — everything visible, labelled, high contrast */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">
+          <EnhancedRatingDisplay entityType={isDoctor ? "doctor" : "hospital"} entityId={String(entity.id)} size="md" showDistribution />
+        </div>
+
+        <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+          {isDoctor ? (
+            <>
+              <div className="rounded-lg border border-blue-100 bg-blue-50 p-2.5">
+                <p className="text-base font-extrabold text-blue-800">{experience ? `${experience} yrs` : "—"}</p>
+                <p className="text-[10px] font-bold uppercase tracking-wide text-blue-700">Experience</p>
+              </div>
+              <div className="rounded-lg border border-emerald-100 bg-emerald-50 p-2.5">
+                <p className="text-base font-extrabold text-emerald-800">{typeof fee === "number" ? `₹${fee}` : "—"}</p>
+                <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-700">Consultation fee</p>
+              </div>
+              <div className="rounded-lg border border-violet-100 bg-violet-50 p-2.5">
+                <p className="truncate text-sm font-extrabold text-violet-800">{nextSlot ? String(nextSlot) : "Check slots"}</p>
+                <p className="text-[10px] font-bold uppercase tracking-wide text-violet-700">Availability</p>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="rounded-lg border border-blue-100 bg-blue-50 p-2.5">
+                <p className="text-base font-extrabold text-blue-800">{deptCount}</p>
+                <p className="text-[10px] font-bold uppercase tracking-wide text-blue-700">Departments</p>
+              </div>
+              <div className="rounded-lg border border-emerald-100 bg-emerald-50 p-2.5">
+                <p className="text-base font-extrabold text-emerald-800">{docCount}</p>
+                <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-700">Doctors</p>
+              </div>
+              <div className="rounded-lg border border-violet-100 bg-violet-50 p-2.5">
+                <p className="text-base font-extrabold text-violet-800">24/7</p>
+                <p className="text-[10px] font-bold uppercase tracking-wide text-violet-700">Emergency</p>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="mt-5 space-y-3">
+          {isDoctor && row(<Building2 className="h-4 w-4" />, hospital ? "Hospital" : "Clinic",
+            hospital?.name || clinicName || notListed)}
+          {row(<MapPin className="h-4 w-4" />, "Location", location || notListed)}
+          {row(<Navigation className="h-4 w-4" />, "Address", address || notListed)}
+          {isDoctor && row(<Clock className="h-4 w-4" />, "Next slot",
+            nextSlot ? String(nextSlot) : "Tap Book Now to see live slots")}
+          {isDoctor && typeof queue === "number" &&
+            row(<Users className="h-4 w-4" />, "Live queue", `${queue} waiting`)}
+          {row(<Languages className="h-4 w-4" />, "Languages",
+            languages.length ? languages.join(", ") : notListed)}
+          {row(<CreditCard className="h-4 w-4" />, "Cashless / insurance",
+            cashless.length ? cashless.join(", ") : notListed)}
+          {phone && row(<Phone className="h-4 w-4" />, "Phone",
+            <a href={`tel:${phone}`} className="font-semibold text-teal-700 underline">{phone}</a>)}
+        </div>
+
+        {about && typeof about === "string" && (
+          <div className="mt-5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">About</h3>
+            <p className="mt-1 text-sm leading-relaxed text-slate-700">{about.slice(0, 400)}{about.length > 400 ? "…" : ""}</p>
+          </div>
+        )}
+
+        {services.length > 0 && (
+          <div className="mt-5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">Services</h3>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {services.slice(0, 10).map((s, i) => (
+                <span key={i} className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-slate-800">{s}</span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {Number.isFinite(lat) && Number.isFinite(lon) && (
+          <a href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`} target="_blank" rel="noopener noreferrer"
+            className="mt-5 flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-blue-200 bg-blue-50 text-sm font-bold text-blue-800 transition hover:bg-blue-100">
+            <Navigation className="h-4 w-4" /> Get Directions
+          </a>
+        )}
+      </div>
+
+      {/* Fixed actions */}
+      <div className="shrink-0 border-t border-slate-200 bg-white px-5 py-3">
+        <div className="flex gap-2">
+          <button onClick={onClose}
+            className="min-h-[48px] rounded-lg border border-slate-300 bg-white px-4 text-sm font-bold text-slate-800 transition hover:bg-slate-50">
+            Back
+          </button>
+          {profileHref && (
+            <Link href={profileHref}
+              className="flex min-h-[48px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold text-slate-800 transition hover:bg-slate-50">
+              <ExternalLink className="h-4 w-4" /> Full Profile
+            </Link>
+          )}
+          {isDoctor && (
+            <button onClick={() => onBook?.(entity)}
+              className="flex min-h-[48px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-3 text-sm font-bold text-white shadow-sm transition hover:bg-teal-800">
+              <Calendar className="h-4 w-4" /> Book Now
+            </button>
+          )}
+        </div>
+      </div>
+    </aside>
   );
 }

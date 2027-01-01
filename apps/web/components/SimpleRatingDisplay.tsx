@@ -70,8 +70,13 @@ export const EnhancedRatingDisplay: React.FC<EnhancedRatingDisplayProps> = ({
         { cache: 'no-store' }
       );
       const result = await response.json();
-      if (result.success) {
-        setRatingData(result.data);
+      const data = result?.data ?? result;
+      if (data && typeof data.averageRating === 'number') {
+        setRatingData({
+          averageRating: data.averageRating,
+          totalReviews: Number(data.totalReviews) || 0,
+          ratingDistribution: data.ratingDistribution || { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+        });
       }
     } catch (error) {
       console.error('Failed to fetch rating:', error);
@@ -146,9 +151,9 @@ export const EnhancedRatingDisplay: React.FC<EnhancedRatingDisplayProps> = ({
 
   if (ratingData.totalReviews === 0) {
     return (
-      <div className="flex flex-col items-center justify-center h-full">
-        <Star className={`${sizeClasses[size]} text-gray-300 mb-0.5`} />
-        <span className="text-[9px] md:text-[10px] text-gray-500 leading-none">New</span>
+      <div className="flex items-center gap-1.5" aria-label="No patient reviews yet">
+        {[1,2,3,4,5].map((n) => <Star key={n} className={`${sizeClasses[size]} text-slate-300`} />)}
+        <span className="text-xs font-medium text-slate-600">No patient reviews yet</span>
       </div>
     );
   }
@@ -156,16 +161,14 @@ export const EnhancedRatingDisplay: React.FC<EnhancedRatingDisplayProps> = ({
   // Very compact mode for small size (used in card grids)
   if (size === 'sm') {
     return (
-      <div className="flex flex-col items-center justify-center gap-0.5">
-        <div className="flex items-center gap-1">
-          <Star className={`${sizeClasses[size]} fill-yellow-400 text-yellow-400`} />
-          <span className="text-xs font-bold text-gray-900 leading-none">
-            {ratingData.averageRating.toFixed(1)}
-          </span>
-        </div>
-        <span className="text-[9px] md:text-[10px] text-gray-500 leading-none truncate max-w-full">
-          {ratingData.totalReviews} reviews
+      <div className="flex flex-wrap items-center gap-1.5" aria-label={`Rated ${ratingData.averageRating.toFixed(1)} out of 5 from ${ratingData.totalReviews} reviews`}>
+        <span className="flex">
+          {[1,2,3,4,5].map((n) => (
+            <Star key={n} className={`${sizeClasses[size]} ${n <= Math.round(ratingData.averageRating) ? 'fill-amber-500 text-amber-500' : 'text-slate-300'}`} />
+          ))}
         </span>
+        <span className="text-sm font-bold text-slate-900">{ratingData.averageRating.toFixed(1)}</span>
+        <span className="text-xs font-medium text-slate-600">· {ratingData.totalReviews} patient review{ratingData.totalReviews === 1 ? '' : 's'}</span>
       </div>
     );
   }

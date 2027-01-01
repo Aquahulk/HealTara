@@ -21,9 +21,13 @@ interface DoctorOyoCardProps {
   doctor: Doctor & { hospital?: { id: number; name: string; subdomain?: string } | null };
   onBookAppointment?: () => void;
   searchQuery?: string;
+  /** Homepage sets false: click opens ONLY the right-side panel / mobile
+      full-screen sheet (EntityInfoPopup), never this card's modal. */
+  openRichOnTap?: boolean;
+  onCardClick?: () => void;
 }
 
-export default function DoctorOyoCard({ doctor, onBookAppointment, searchQuery }: DoctorOyoCardProps) {
+export default function DoctorOyoCard({ doctor, onBookAppointment, searchQuery, openRichOnTap = true, onCardClick }: DoctorOyoCardProps) {
   const [richOpen, setRichOpen] = useState(false);
   const [rating, setRating] = useState<{ averageRating: number; totalReviews: number; ratingDistribution?: Record<string, number> } | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -103,7 +107,7 @@ export default function DoctorOyoCard({ doctor, onBookAppointment, searchQuery }
         <a href={waHref} target="_blank" rel="noreferrer" aria-label={`Book Dr. ${displayName} on WhatsApp`}
            className="flex-1 min-h-[44px] grid place-items-center bg-[#25D366] hover:brightness-95 text-white font-bold rounded-xl text-sm">WhatsApp</a>
       ) : (
-        <button onClick={() => setRichOpen(true)} aria-label="WhatsApp booking details"
+        <button onClick={() => (openRichOnTap ? setRichOpen(true) : onCardClick?.())} aria-label="WhatsApp booking details"
            className="flex-1 min-h-[44px] bg-[#25D366]/15 text-green-800 font-bold rounded-xl text-sm border border-green-300">WhatsApp</button>
       )}
     </div>
@@ -112,8 +116,9 @@ export default function DoctorOyoCard({ doctor, onBookAppointment, searchQuery }
   return (
     <>
       {/* ---------- DETAILED OLD-STYLE CARD (homepage + doctors) ---------- */}
-      <article ref={cardRef} onClick={() => setRichOpen(true)} role="button" tabIndex={0}
-        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setRichOpen(true)}
+      <article ref={cardRef} role="button" tabIndex={0}
+        onClick={(e) => { e.stopPropagation(); if (openRichOnTap) setRichOpen(true); else onCardClick?.(); }}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (openRichOnTap) setRichOpen(true); else onCardClick?.(); } }}
         aria-label={`View Dr. ${displayName} details`}
         className="group relative mx-auto w-full max-w-4xl cursor-pointer overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition hover:border-teal-200 hover:shadow-md">
         <div className="absolute right-3 top-3 z-10" onClick={stop}><SaveButton entityType="doctor" entityId={doctor.id} /></div>
@@ -182,7 +187,7 @@ export default function DoctorOyoCard({ doctor, onBookAppointment, searchQuery }
               {waHref ? (
                 <a href={waHref} target="_blank" rel="noreferrer" className="grid min-h-[44px] w-full place-items-center rounded-lg border border-emerald-600 bg-white px-3 text-sm font-bold text-emerald-700 transition hover:bg-emerald-50">Book on WhatsApp</a>
               ) : (
-                <button onClick={() => setRichOpen(true)} className="min-h-[44px] w-full rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-sm font-bold text-emerald-800 transition hover:bg-emerald-100">Book on WhatsApp</button>
+                <button onClick={() => (openRichOnTap ? setRichOpen(true) : onCardClick?.())} className="min-h-[44px] w-full rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-sm font-bold text-emerald-800 transition hover:bg-emerald-100">Book on WhatsApp</button>
               )}
               {profileLink && (
                 <Link href={profileLink} className="grid min-h-[40px] w-full place-items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
@@ -198,8 +203,8 @@ export default function DoctorOyoCard({ doctor, onBookAppointment, searchQuery }
 
       {/* ---------- RICH CARD (on tap) ---------- */}
       {richOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setRichOpen(false)} role="dialog" aria-modal="true" aria-label={`Dr. ${displayName} profile`}>
-          <div className="bg-white w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5" onClick={stop}>
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-stretch sm:items-center justify-center p-0 sm:p-4" onClick={() => setRichOpen(false)} role="dialog" aria-modal="true" aria-label={`Dr. ${displayName} profile`}>
+          <div className="bg-white w-full max-w-lg h-[100dvh] sm:h-auto sm:max-h-[92dvh] overflow-y-auto rounded-none sm:rounded-3xl p-5" onClick={stop}>
             <div className="flex gap-4">
               {profile.profileImage ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -312,7 +317,7 @@ export default function DoctorOyoCard({ doctor, onBookAppointment, searchQuery }
 // }
 //
 // // OYO-style horizontal listing card: image left, details middle, price/actions right
-// export default function DoctorOyoCard({ doctor, onBookAppointment, searchQuery }: DoctorOyoCardProps) {
+// export default function DoctorOyoCard({ doctor, onBookAppointment, searchQuery, openRichOnTap = true, onCardClick }: DoctorOyoCardProps) {
 //   const router = useRouter();
 //   const profile = doctor.doctorProfile;
 //   const emailName = (doctor?.email || "").split("@")[0];

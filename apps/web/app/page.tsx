@@ -293,6 +293,18 @@ export default function HomePage() {
   const healthTipsSection = useSectionOverlapsMap();
   const ctaSection = useSectionOverlapsMap();
 
+  // Single stable handler: one click opens ONLY the right panel (desktop) /
+  // full-screen sheet (mobile). Re-clicking the same doctor is a no-op so
+  // the panel never flickers open/closed.
+  const selectDoctor = (doctor: any) => {
+    if (selectedEntityType === 'doctor' && selectedEntity?.id === doctor.id) return;
+    setSelectedEntity(doctor);
+    setSelectedEntityType('doctor');
+    const lat = doctor.doctorProfile?.latitude; const lon = doctor.doctorProfile?.longitude;
+    if (mapDoctorsRef.current && Number.isFinite(lat) && Number.isFinite(lon)) mapDoctorsRef.current.zoomToCoords(lat, lon, 15);
+    else if (mapDoctorsRef.current) mapDoctorsRef.current.zoomToPin(doctor.id);
+  };
+
   const isPopupOpen = !!selectedEntity;
   const [mapExpanded, setMapExpanded] = useState(false); // manual toggle for map
   const showMap = !isPopupOpen || mapExpanded;
@@ -968,13 +980,9 @@ export default function HomePage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-3 transition-all duration-500 ease-in-out">
                   {filteredDoctors.map((doctor, index) => (
                     <motion.div key={doctor.id} initial={{ opacity: 0, scale: 0.97 }} whileInView={{ opacity: 1, scale: 1 }}
-                      transition={{ delay: index * 0.04 }} whileHover={{ y: -4 }}
-                      onClick={() => { setSelectedEntity(doctor); setSelectedEntityType('doctor');
-                        const lat = doctor.doctorProfile?.latitude; const lon = doctor.doctorProfile?.longitude;
-                        if (mapDoctorsRef.current && Number.isFinite(lat) && Number.isFinite(lon)) mapDoctorsRef.current.zoomToCoords(lat, lon, 15);
-                        else if (mapDoctorsRef.current) mapDoctorsRef.current.zoomToPin(doctor.id); }}>
-                      {/* Detailed old-style card; tap opens Rich modal inside DoctorOyoCard */}
-                      <DoctorOyoCard doctor={doctor as any} onBookAppointment={() => handleBookAppointment(doctor)} />
+                      viewport={{ once: true }} transition={{ delay: index * 0.04 }}>
+                      {/* Detailed old-style card; tap opens ONLY right panel / mobile sheet, no modal */}
+                      <DoctorOyoCard doctor={doctor as any} openRichOnTap={false} onCardClick={() => selectDoctor(doctor)} onBookAppointment={() => handleBookAppointment(doctor)} />
                     </motion.div>
                   ))}
                   {/* LEGACY HOMEPAGE DOCTOR CARD (preserved commented-out per user instruction, do not delete):
