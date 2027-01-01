@@ -973,7 +973,7 @@ export default function HomePage() {
                         const lat = doctor.doctorProfile?.latitude; const lon = doctor.doctorProfile?.longitude;
                         if (mapDoctorsRef.current && Number.isFinite(lat) && Number.isFinite(lon)) mapDoctorsRef.current.zoomToCoords(lat, lon, 15);
                         else if (mapDoctorsRef.current) mapDoctorsRef.current.zoomToPin(doctor.id); }}>
-                      {/* Compact card; tap opens Rich modal inside DoctorOyoCard */}
+                      {/* Detailed old-style card; tap opens Rich modal inside DoctorOyoCard */}
                       <DoctorOyoCard doctor={doctor as any} onBookAppointment={() => handleBookAppointment(doctor)} />
                     </motion.div>
                   ))}
