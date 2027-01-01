@@ -1468,19 +1468,47 @@ async function notifyAppointmentWhatsApp(appointment: any, kind: 'confirmation' 
 }
 
 
+
+let tgTableReady=false;
+async function tgLog(direction:string, chatId:any, userId:any, username:any, text:string, messageId?:any, updateId?:any){
+ try{
+  if(!tgTableReady){ await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS telegram_messages (id SERIAL PRIMARY KEY, update_id BIGINT, message_id BIGINT, chat_id BIGINT, user_id BIGINT, username TEXT, direction TEXT, text TEXT, created_at TIMESTAMPTZ DEFAULT now())`); tgTableReady=true; }
+  await prisma.$executeRaw`INSERT INTO telegram_messages(update_id,message_id,chat_id,user_id,username,direction,text) VALUES (${updateId?BigInt(updateId):null},${messageId?BigInt(messageId):null},${chatId?BigInt(chatId):null},${userId?BigInt(userId):null},${username||null},${direction},${text})`;
+ }catch(e:any){ console.warn('telegram log failed',e?.message); }
+}
+function tgAdmin(req:Request){ return verifyTelegramSecret(req.header('x-telegram-admin-secret')||req.header('x-telegram-bot-api-secret-token')); }
+app.get('/api/telegram/messages', async (req:Request,res:Response)=>{
+ if(!tgAdmin(req)) return res.status(403).json({message:'Invalid secret'});
+ const limit=Math.min(200,Math.max(1,parseInt(String(req.query.limit||'50'))||50));
+ const since=parseInt(String(req.query.since_id||'0'))||0;
+ try{ await tgLog('ping',null,null,null,''); await prisma.$executeRaw`DELETE FROM telegram_messages WHERE direction='ping'`;
+  const rows:any[]=await prisma.$queryRaw`SELECT id,update_id::text AS update_id,message_id::text AS message_id,chat_id::text AS chat_id,user_id::text AS user_id,username,direction,text,created_at FROM telegram_messages WHERE id>${since} ORDER BY id DESC LIMIT ${limit}`;
+  return res.json({ok:true,messages:rows.reverse()});
+ }catch(e:any){ return res.status(500).json({message:'Failed to read messages'}); }
+});
+app.post('/api/telegram/reply', async (req:Request,res:Response)=>{
+ if(!tgAdmin(req)) return res.status(403).json({message:'Invalid secret'});
+ const {chatId,text,replyTo}=req.body||{};
+ if(!chatId||!text) return res.status(400).json({message:'chatId and text required'});
+ const r=await sendTelegram(chatId,String(text),replyTo?Number(replyTo):undefined);
+ await tgLog('out',chatId,null,'Healtara_bot',String(text),replyTo);
+ return res.json({ok:r.ok,status:r.status});
+});
+
 app.get('/api/telegram/health', (_req: Request, res: Response) => res.json({ ok: true, configured: telegramConfigured() }));
 app.post('/api/telegram/webhook', async (req: Request, res: Response) => {
   if (!verifyTelegramSecret(req.header('x-telegram-bot-api-secret-token'))) return res.status(403).json({ message: 'Invalid secret' });
   const msg = req.body?.message || req.body?.edited_message;
   const chatId = msg?.chat?.id, userId = msg?.from?.id, text = String(msg?.text || '');
   if (!chatId || !text) return res.json({ received: true });
+  await tgLog('in',chatId,userId,msg.from?.username||msg.from?.first_name,text,msg.message_id,req.body?.update_id);
   if (!telegramAllowed(chatId, userId)) return res.json({ received: true, ignored: true });
   let counts: any;
   if (text.trim().toLowerCase().startsWith('/status')) {
     try { counts = { doctors: await prisma.user.count({ where: { role: 'DOCTOR' } }), hospitals: await prisma.hospital.count(), appointments: await prisma.appointment.count() }; } catch (_) {}
   }
   const reply = telegramReply(text, counts) || (msg.chat.type === 'private' ? 'Got it ✅ Send /help for HealTara commands.' : null);
-  if (reply) { try { await sendTelegram(chatId, reply, msg.message_id); } catch (_) {} }
+  if (reply) { try { await sendTelegram(chatId, reply, msg.message_id); await tgLog('out',chatId,null,'Healtara_bot',reply,msg.message_id,req.body?.update_id); } catch (_) {} }
   return res.json({ received: true });
 });
 
