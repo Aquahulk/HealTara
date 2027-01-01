@@ -9,14 +9,18 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: isDev,
   },
   images: {
+    formats: ["image/avif", "image/webp"],
     remotePatterns: [
-      {
-        protocol: "http",
-        hostname: "localhost",
-        port: "3001",
-        pathname: "/uploads/**",
-      },
+      { protocol: "http", hostname: "localhost", port: "3001", pathname: "/uploads/**" },
+      { protocol: "https", hostname: "healtara.onrender.com", pathname: "/uploads/**" },
+      { protocol: "https", hostname: "*.onrender.com", pathname: "/uploads/**" },
     ],
+  },
+  async headers() {
+    return [{ source: "/logo.svg", headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }] },
+            { source: "/about", headers: [{ key: "Cache-Control", value: "public, s-maxage=3600, stale-while-revalidate=86400" }] },
+            { source: "/terms", headers: [{ key: "Cache-Control", value: "public, s-maxage=3600, stale-while-revalidate=86400" }] },
+            { source: "/privacy", headers: [{ key: "Cache-Control", value: "public, s-maxage=3600, stale-while-revalidate=86400" }] }];
   },
   async rewrites() {
     // Proxy API routes using env var in production, localhost in dev

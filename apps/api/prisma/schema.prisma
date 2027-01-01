@@ -87,6 +87,9 @@ model DoctorProfile {
   timeOffs          DoctorTimeOff[]
   workingHours      DoctorWorkingHours[]
 
+  @@index([specialization, city])
+  @@index([city, state])
+  @@index([verificationStatus, specialization])
   @@map("doctor_profiles")
 }
 
@@ -188,6 +191,8 @@ model Hospital {
   staffAssignments StaffAssignment[]
 
   @@index([verificationStatus, status])
+  @@index([city, state])
+  @@index([name])
   @@map("hospitals")
 }
 

@@ -61,6 +61,7 @@ import { EnhancedRatingDisplay } from '@/components/SimpleRatingDisplay';
 import SaveButton from '@/components/SaveButton';
 import EntityInfoPopup from '@/components/EntityInfoPopup';
 import MiniSearch from '@/components/MiniSearch';
+import DoctorOyoCard from '@/components/DoctorOyoCard';
 import { onAppointmentUpdates, onSlotUpdates } from '@/lib/realtime';
 
 // Icon mapping
@@ -966,6 +967,18 @@ export default function HomePage() {
               <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-3 transition-all duration-500 ease-in-out">
                   {filteredDoctors.map((doctor, index) => (
+                    <motion.div key={doctor.id} initial={{ opacity: 0, scale: 0.97 }} whileInView={{ opacity: 1, scale: 1 }}
+                      transition={{ delay: index * 0.04 }} whileHover={{ y: -4 }}
+                      onClick={() => { setSelectedEntity(doctor); setSelectedEntityType('doctor');
+                        const lat = doctor.doctorProfile?.latitude; const lon = doctor.doctorProfile?.longitude;
+                        if (mapDoctorsRef.current && Number.isFinite(lat) && Number.isFinite(lon)) mapDoctorsRef.current.zoomToCoords(lat, lon, 15);
+                        else if (mapDoctorsRef.current) mapDoctorsRef.current.zoomToPin(doctor.id); }}>
+                      {/* Compact card; tap opens Rich modal inside DoctorOyoCard */}
+                      <DoctorOyoCard doctor={doctor as any} onBookAppointment={() => handleBookAppointment(doctor)} />
+                    </motion.div>
+                  ))}
+                  {/* LEGACY HOMEPAGE DOCTOR CARD (preserved commented-out per user instruction, do not delete):
+                  {filteredDoctors.map((doctor, index) => (
                     <motion.div 
                       key={doctor.id} 
                       initial={{ opacity: 0, scale: 0.97 }} 
@@ -990,7 +1003,7 @@ export default function HomePage() {
                         <div className="absolute top-2.5 right-2.5 z-20"><SaveButton entityType="doctor" entityId={doctor.id} /></div>
                         <div className="absolute inset-0 bg-gradient-to-br from-emerald-500/5 to-blue-500/5 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
                         <div className="relative p-4">
-                          {/* Doctor header */}
+                          {/* Doctor header * /}
                           <div className="flex items-start gap-3 mb-3">
                             <div className="relative flex-shrink-0">
                               <div className="w-14 h-14 rounded-xl overflow-hidden shadow-md ring-2 ring-white group-hover:ring-emerald-300 transition-all">
@@ -1017,7 +1030,7 @@ export default function HomePage() {
                             </div>
                           </div>
 
-                          {/* Info chips */}
+                          {/* Info chips * /}
                           <div className="flex flex-wrap gap-1.5 mb-3">
                             {doctor.hospital && (
                               <span className="inline-flex items-center gap-1 bg-purple-50 text-purple-700 px-2 py-0.5 rounded-md text-[11px] border border-purple-200 font-semibold">
@@ -1041,7 +1054,7 @@ export default function HomePage() {
                             )}
                           </div>
 
-                          {/* Action buttons */}
+                          {/* Action buttons * /}
                           <div className="flex gap-2">
                             {doctor.hospital ? (
                               // Hospital-linked doctor: show hospital profile link
@@ -1091,6 +1104,7 @@ export default function HomePage() {
                       </div>
                     </motion.div>
                   ))}
+                  */}
                 </div>
               </motion.div>
             )}

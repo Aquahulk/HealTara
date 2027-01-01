@@ -11,6 +11,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { Doctor } from "@/lib/api";
 import SaveButton from "@/components/SaveButton";
 import { doctorMicrositeUrl, shouldUseSubdomainNav, customSubdomainUrl } from "@/lib/subdomain";
@@ -111,7 +112,7 @@ export default function DoctorOyoCard({ doctor, onBookAppointment, searchQuery }
         <div className="flex gap-3">
           {profile.profileImage ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={profile.profileImage} alt={`Dr. ${displayName}`} className="w-16 h-16 rounded-2xl object-cover shrink-0" loading="lazy" />
+            <Image src={profile.profileImage} alt={`Dr. ${displayName}`} width={64} height={64} className="w-16 h-16 rounded-2xl object-cover shrink-0" loading="lazy" />
           ) : (
             <div aria-hidden className="w-16 h-16 rounded-2xl shrink-0 grid place-items-center text-white font-black text-lg bg-gradient-to-br from-teal-500 to-blue-600">{initials}</div>
           )}
@@ -140,7 +141,7 @@ export default function DoctorOyoCard({ doctor, onBookAppointment, searchQuery }
             <div className="flex gap-4">
               {profile.profileImage ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={profile.profileImage} alt={`Dr. ${displayName}`} className="w-20 h-20 rounded-2xl object-cover" />
+                <Image src={profile.profileImage} alt={`Dr. ${displayName}`} width={80} height={80} className="w-20 h-20 rounded-2xl object-cover" />
               ) : (
                 <div aria-hidden className="w-20 h-20 rounded-2xl grid place-items-center text-white font-black text-2xl bg-gradient-to-br from-teal-500 to-blue-600">{initials}</div>
               )}
@@ -197,6 +198,7 @@ export default function DoctorOyoCard({ doctor, onBookAppointment, searchQuery }
 //
 // import React, { useEffect, useRef } from "react";
 // import Link from "next/link";
+// import Image from "next/image";
 // import { Doctor, API_BASE_URL } from "@/lib/api";
 // import { useRouter } from "next/navigation";
 // import SaveButton from "@/components/SaveButton";

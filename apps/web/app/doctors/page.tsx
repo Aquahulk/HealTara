@@ -64,6 +64,9 @@ function DoctorsPageContent() {
     }
   }, [searchParams, doctors]);
 
+  // Stale cache: show last doctors instantly, refresh in background
+  useEffect(() => { try { const c = localStorage.getItem('ht_doctors_cache'); if (c) { const d = JSON.parse(c); if (Array.isArray(d) && d.length) { setDoctors(d); setLoading(false); } } } catch {} }, []);
+  useEffect(() => { const t = setTimeout(() => setLoading(false), 8000); return () => clearTimeout(t); }, []);
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQuery(searchQuery), 300);
     return () => clearTimeout(t);
@@ -92,7 +95,7 @@ function DoctorsPageContent() {
             time: selectedTimeSlot, 
             availabilityOnly 
           });
-          setDoctors(doctorsData);
+          setDoctors(doctorsData); try { localStorage.setItem('ht_doctors_cache', JSON.stringify(doctorsData)); } catch {}
           setHasMore(doctorsData.length === pageSize);
           setSuggestions(apiClient.getSeedSuggestions());
         }
@@ -208,7 +211,8 @@ function DoctorsPageContent() {
               ))}
             </div>
 
-            {filteredDoctors.length === 0 && (
+            {loading && filteredDoctors.length === 0 && (<div className="space-y-4" aria-label="Loading doctors">{[...Array(4)].map((_,i)=>(<div key={i} className="bg-white rounded-2xl border p-4 animate-pulse"><div className="flex gap-3"><div className="w-16 h-16 rounded-2xl bg-gray-200"/><div className="flex-1 space-y-2"><div className="h-4 bg-gray-200 rounded w-1/2"/><div className="h-3 bg-gray-200 rounded w-2/3"/><div className="h-3 bg-gray-200 rounded w-1/3"/></div></div><div className="h-11 bg-gray-200 rounded-xl mt-3"/></div>))}</div>)}
+            {!loading && filteredDoctors.length === 0 && (
               <div className="text-center py-12">
                 <div className="text-gray-400 text-6xl mb-4">🔍</div>
                 <h3 className="text-xl font-semibold text-gray-900 mb-2">No doctors found</h3>

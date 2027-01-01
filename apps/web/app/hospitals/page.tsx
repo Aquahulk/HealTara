@@ -36,6 +36,7 @@ function HospitalsPageContent() {
   const [cityFilter, setCityFilter] = useState<string>('');
   const [showMobileMap, setShowMobileMap] = useState<boolean>(false);
 
+  useEffect(() => { try { const c = localStorage.getItem('ht_hospitals_cache'); if (c) { const d = JSON.parse(c); if (Array.isArray(d) && d.length) { setHospitals(d); setFilteredHospitals(d); setLoading(false); } } } catch {} const t=setTimeout(()=>setLoading(false),8000); return ()=>clearTimeout(t); }, []);
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
@@ -45,7 +46,7 @@ function HospitalsPageContent() {
         const items = await apiClient.getHospitals({ page: 1, limit: 50 });
         if (!cancelled) {
           setHospitals(items || []);
-          setFilteredHospitals(items || []);
+          setFilteredHospitals(items || []); try { localStorage.setItem('ht_hospitals_cache', JSON.stringify(items || [])); } catch {}
         }
       } catch (e: any) {
         if (!cancelled) setError(e?.message || 'Failed to load hospitals');
