@@ -36,6 +36,9 @@ model User {
   doctorStaffAssignments StaffAssignment[]  @relation("DoctorStaffAssignments")
   revokedAssignments     StaffAssignment[]  @relation("AssignmentRevoker")
   auditActions           StaffAssignmentAuditLog[]
+  familyMembers          FamilyMember[]
+  medicalRecords         MedicalRecord[]    @relation("UserMedicalRecords")
+  sharedMedicalRecords   MedicalRecord[]    @relation("DoctorSharedMedicalRecords")
 
   @@index([role, status])
   @@map("users")
@@ -145,8 +148,12 @@ model Appointment {
   patientId Int      @map("user_id")
   notes     String?
   time      String
+  // Family booking: who the appointment is actually for (null = the account holder).
+  familyMemberId Int?    @map("family_member_id")
+  patientName    String? @map("patient_name") // Snapshot at booking time
   doctor    User     @relation("DoctorAppointments", fields: [doctorId], references: [id], onDelete: Cascade)
   patient   User     @relation("PatientAppointments", fields: [patientId], references: [id], onDelete: Cascade)
+  familyMember FamilyMember? @relation(fields: [familyMemberId], references: [id], onDelete: SetNull)
 
   @@index([doctorId, date, status])
   @@index([patientId, date])
@@ -269,7 +276,7 @@ model Comment {
   rating      Int?
   comment     String
   parentId    Int?      @map("parent_id")
-  isVerified  Boolean   @default(true) @map("is_verified")
+  isVerified  Boolean   @default(false) @map("is_verified") // true only with a past/completed appointment
   isActive    Boolean   @default(true) @map("is_active")
   createdAt   DateTime  @default(now()) @map("created_at")
 
@@ -281,6 +288,62 @@ model Comment {
   @@map("comments")
 }
 
+
+// ============================================================================
+// 👨‍👩‍👧 FAMILY MEMBERS & MEDICAL RECORDS (patient-owned, private)
+// ============================================================================
+
+model FamilyMember {
+  id          Int       @id @default(autoincrement())
+  userId      Int       @map("user_id")
+  name        String
+  relation    String
+  age         Int?
+  dateOfBirth DateTime? @map("date_of_birth")
+  gender      String?
+  bloodGroup  String?   @map("blood_group")
+  phone       String?
+  allergies   String?
+  conditions  String?   // Chronic conditions / important medical notes
+  isPrimary   Boolean   @default(false) @map("is_primary")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointments Appointment[]
+  medicalRecords MedicalRecord[]
+
+  @@index([userId])
+  @@map("family_members")
+}
+
+model MedicalRecord {
+  id                 Int       @id @default(autoincrement())
+  userId             Int       @map("user_id")
+  familyMemberId     Int?      @map("family_member_id")
+  title              String
+  recordType         String    @default("OTHER") @map("record_type") // LAB_REPORT, PRESCRIPTION, SCAN, DISCHARGE_SUMMARY, VACCINATION, OTHER
+  fileName           String?   @map("file_name")
+  mimeType           String?   @map("mime_type")
+  fileSize           Int?      @map("file_size")
+  // File bytes live in the DB (never on public static storage) and are only
+  // served through the authenticated, owner-only download endpoint.
+  fileData           Bytes?    @map("file_data")
+  externalUrl        String?   @map("external_url") // Optional metadata-only record link
+  notes              String?
+  recordDate         DateTime? @map("record_date")
+  isShared           Boolean   @default(false) @map("is_shared")
+  sharedWithDoctorId Int?      @map("shared_with_doctor_id")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+  user               User      @relation("UserMedicalRecords", fields: [userId], references: [id], onDelete: Cascade)
+  familyMember       FamilyMember? @relation(fields: [familyMemberId], references: [id], onDelete: SetNull)
+  sharedWithDoctor   User?     @relation("DoctorSharedMedicalRecords", fields: [sharedWithDoctorId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([familyMemberId])
+  @@index([sharedWithDoctorId])
+  @@map("medical_records")
+}
 
 // ============================================================================
 // 🏥 SLOT ADMINISTRATOR SYSTEM - Phase 1: Identity Foundation

@@ -10,6 +10,12 @@ import { useAuth } from '@/context/AuthContext';
 import { Star, MessageSquare, ThumbsUp, ThumbsDown, Flag, Reply, MoreHorizontal } from 'lucide-react';
 import { EnhancedRatingDisplay } from './SimpleRatingDisplay';
 import { useRatingUpdates } from '@/context/RealtimeContext';
+import { apiClient } from '@/lib/api';
+
+const authHeaders = (): Record<string, string> => {
+  const token = apiClient.getStoredToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
 
 // ============================================================================
 // 🌟 RATING DISPLAY COMPONENT
@@ -39,8 +45,8 @@ export const RatingDisplay: React.FC<RatingDisplayProps> = ({
           <Star
             key={i}
             className={`${sizeClasses[size]} ${
-              i < rating 
-                ? 'fill-yellow-400 text-yellow-400' 
+              i < Math.min(5, Math.max(0, Math.round(rating)))
+                ? 'fill-yellow-400 text-yellow-400'
                 : 'text-gray-300'
             }`}
           />
@@ -48,7 +54,7 @@ export const RatingDisplay: React.FC<RatingDisplayProps> = ({
       </div>
       {showValue && (
         <span className="text-sm font-medium text-gray-700 ml-1">
-          {rating.toFixed(1)}
+          {Math.min(5, Math.max(0, rating)).toFixed(1)}
         </span>
       )}
     </div>
@@ -67,13 +73,16 @@ interface CommentCardProps {
   isReply?: boolean;
 }
 
-export const CommentCard: React.FC<CommentCardProps> = ({ 
-  comment, 
-  onReply, 
-  onReact, 
+export const CommentCard: React.FC<CommentCardProps> = ({
+  comment,
+  onReply,
+  onReact,
   onDelete,
-  isReply = false 
+  isReply = false
 }) => {
+  const { user } = useAuth();
+  const isOwn = !!user && comment.user_id != null && Number(comment.user_id) === Number(user.id);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [showReplyForm, setShowReplyForm] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -85,20 +94,17 @@ export const CommentCard: React.FC<CommentCardProps> = ({
     try {
       const response = await fetch('/api/comments', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          commentId: comment.id,
-          name: 'Current User', // Get from auth context
-          email: 'user@example.com', // Get from auth context
-          comment: replyText,
-          userId: 'current_user_id' // Get from auth context
-        }),
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ commentId: comment.id, comment: replyText }),
       });
 
       if (response.ok) {
         setReplyText('');
         setShowReplyForm(false);
         if (onReply) onReply(comment.id);
+      } else {
+        const result = await response.json().catch(() => ({}));
+        setActionError(result.error || result.message || 'Please login to reply.');
       }
     } catch (error) {
       console.error('Failed to post reply:', error);
@@ -109,16 +115,16 @@ export const CommentCard: React.FC<CommentCardProps> = ({
 
   const handleReaction = async (reactionType: string) => {
     try {
-      await fetch('/api/comments', {
+      const response = await fetch('/api/comments', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          commentId: comment.id,
-          reactionType,
-          userId: 'current_user_id' // Get from auth context
-        }),
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ commentId: comment.id, reactionType }),
       });
-
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        setActionError(result.error || result.message || 'Please login to react.');
+        return;
+      }
       if (onReact) onReact(comment.id, reactionType);
     } catch (error) {
       console.error('Failed to add reaction:', error);
@@ -215,7 +221,31 @@ export const CommentCard: React.FC<CommentCardProps> = ({
             {comment.reply_count} {comment.reply_count === 1 ? 'Reply' : 'Replies'}
           </div>
         )}
+
+        {/* Delete own review */}
+        {isOwn && (
+          <button
+            onClick={async () => {
+              if (!window.confirm('Delete your review?')) return;
+              const response = await fetch(`/api/comments?id=${comment.id}`, {
+                method: 'DELETE',
+                headers: { ...authHeaders() },
+              });
+              if (response.ok) {
+                if (onDelete) onDelete(comment.id);
+                else if (onReply) onReply(comment.id);
+              } else {
+                const result = await response.json().catch(() => ({}));
+                setActionError(result.error || result.message || 'Could not delete review.');
+              }
+            }}
+            className="text-red-600 hover:text-red-700 font-medium"
+          >
+            Delete my review
+          </button>
+        )}
       </div>
+      {actionError && <p className="mt-2 text-xs text-red-600">{actionError}</p>}
 
       {/* Reply Form */}
       {showReplyForm && (
@@ -293,13 +323,10 @@ export const CommentForm: React.FC<CommentFormProps> = ({
     try {
       const response = await fetch('/api/comments', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
           entityType,
           entityId,
-          userId: user.id,
-          name: deriveNameFromEmail(user.email),
-          email: user.email,
           rating: formData.rating,
           comment: formData.comment
         }),
@@ -311,7 +338,7 @@ export const CommentForm: React.FC<CommentFormProps> = ({
         if (onCommentPosted) onCommentPosted(result.data);
       } else {
         const result = await response.json();
-        setFormError(result.detail || 'Failed to post review. Please try again.');
+        setFormError(result.error || result.message || result.detail || 'Failed to post review. Please try again.');
       }
     } catch (error) {
       console.error('Failed to post comment:', error);
@@ -377,7 +404,7 @@ export const CommentForm: React.FC<CommentFormProps> = ({
           disabled={isSubmitting}
           className="w-full bg-blue-600 text-white py-2 px-4 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed font-medium text-sm"
         >
-          {isSubmitting ? 'Posting Review...' : 'Post Review'}
+          {isSubmitting ? 'Posting Review...' : 'Post / Update My Review'}
         </button>
         {formError && <p className="text-xs text-red-600">{formError}</p>}
       </form>
@@ -447,8 +474,10 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
 
     // 1. Optimistic update: Add the new comment immediately
     setComments((prevComments) => {
-      // Avoid duplicates if this runs multiple times
-      if (prevComments.some(c => c.id === newComment.id)) return prevComments;
+      // Re-posting updates the user's existing review: replace it in place.
+      if (prevComments.some(c => c.id === newComment.id)) {
+        return prevComments.map(c => (c.id === newComment.id ? { ...c, ...newComment } : c));
+      }
       return [newComment, ...prevComments];
     });
     

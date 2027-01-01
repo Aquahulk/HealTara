@@ -32,6 +32,7 @@ export async function getAverageRating(entityType: 'doctor' | 'hospital', entity
       WHERE entity_type = $1 
         AND entity_id = $2 
         AND is_active = true
+        AND parent_id IS NULL
         AND rating IS NOT NULL
     `;
 
@@ -198,7 +199,7 @@ export const EnhancedRatingDisplay: React.FC<EnhancedRatingDisplayProps> = ({
             <Star
               key={i}
               className={`${sizeClasses[size]} ${
-                i < Math.floor(ratingData.averageRating) 
+                i < Math.min(5, Math.max(0, Math.round(ratingData.averageRating))) 
                   ? 'fill-yellow-400 text-yellow-400' 
                   : 'text-gray-300'
               }`}

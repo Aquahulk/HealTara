@@ -17,8 +17,7 @@ interface RatingBarProps {
 
 export const RatingBar: React.FC<RatingBarProps> = ({ rating, count, total }) => {
   const percentage = total > 0 ? (count / total) * 100 : 0;
-  const maxCount = Math.max(count, 1);
-  const barWidth = maxCount > 0 ? (count / maxCount) * 100 : 0;
+  const barWidth = percentage;
   
   return (
     <div className="flex items-center gap-2">
@@ -180,7 +179,7 @@ export const EnhancedRatingDisplay: React.FC<EnhancedRatingDisplayProps> = ({
             <Star
               key={i}
               className={`${sizeClasses[size]} ${
-                i < Math.floor(ratingData.averageRating) 
+                i < Math.min(5, Math.max(0, Math.round(ratingData.averageRating))) 
                   ? 'fill-yellow-400 text-yellow-400' 
                   : 'text-gray-300'
               }`}
@@ -200,7 +199,7 @@ export const EnhancedRatingDisplay: React.FC<EnhancedRatingDisplayProps> = ({
       {/* Rating Distribution */}
       {showDistribution && ratingData.totalReviews > 0 && (
         <div className="space-y-1">
-          {Object.entries(ratingData.ratingDistribution).map(([rating, count]) => (
+          {Object.entries(ratingData.ratingDistribution).sort((a, b) => Number(b[0]) - Number(a[0])).map(([rating, count]) => (
             <RatingBar
               key={rating}
               rating={Number(rating)}

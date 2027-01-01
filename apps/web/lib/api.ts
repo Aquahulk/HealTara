@@ -115,6 +115,8 @@ export interface Appointment {
   patientId: number;                                       // ID of the patient
   doctor: User;                                            // Doctor's user information
   patient: User;                                           // Patient's user information
+  familyMemberId?: number | null;                          // Set when booked for a family member
+  patientName?: string | null;                             // Name snapshot at booking time
 }
 
 // Working hours for a doctor profile
@@ -554,7 +556,7 @@ class ApiClient {
     });
   }
 
-  async bookAppointment(appointmentData: { doctorId: number; date: string; time?: string; reason?: string }): Promise<any> {
+  async bookAppointment(appointmentData: { doctorId: number; date: string; time?: string; reason?: string; familyMemberId?: number }): Promise<any> {
     return this.request('/api/appointments', {
       method: 'POST',
       body: JSON.stringify(appointmentData),
@@ -1215,6 +1217,57 @@ class ApiClient {
   // ============================================================================
   // 👤 PATIENT PROFILE - Fetch and Save
   // ============================================================================
+  // 👨‍👩‍👧 Family members + medical records vault (auth-only, own data only)
+  async getFamilyMembers(): Promise<any[]> {
+    const r: any = await this.request('/api/patient/family');
+    return Array.isArray(r?.data) ? r.data : [];
+  }
+  async addFamilyMember(payload: Record<string, any>): Promise<any> {
+    const r: any = await this.request('/api/patient/family', { method: 'POST', body: JSON.stringify(payload) });
+    return r?.data;
+  }
+  async updateFamilyMember(id: number, payload: Record<string, any>): Promise<any> {
+    const r: any = await this.request(`/api/patient/family/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+    return r?.data;
+  }
+  async deleteFamilyMember(id: number): Promise<any> {
+    return this.request(`/api/patient/family/${id}`, { method: 'DELETE' });
+  }
+  async getMedicalRecords(): Promise<any[]> {
+    const r: any = await this.request('/api/patient/records');
+    return Array.isArray(r?.data) ? r.data : [];
+  }
+  async uploadMedicalRecord(form: FormData): Promise<any> {
+    // Multipart: do not set Content-Type (browser adds the boundary).
+    const headers: any = {};
+    if (this.token) headers.Authorization = `Bearer ${this.token}`;
+    const resp = await fetch(`${this.baseURL}/api/patient/records`, { method: 'POST', headers, body: form, cache: 'no-store' });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data?.message || 'Upload failed');
+    return data?.data;
+  }
+  async deleteMedicalRecord(id: number): Promise<any> {
+    return this.request(`/api/patient/records/${id}`, { method: 'DELETE' });
+  }
+  async downloadMedicalRecord(id: number, fileName?: string): Promise<void> {
+    const headers: any = {};
+    if (this.token) headers.Authorization = `Bearer ${this.token}`;
+    const resp = await fetch(`${this.baseURL}/api/patient/records/${id}/download`, { headers, cache: 'no-store' });
+    if (!resp.ok) {
+      const data = await resp.json().catch(() => ({}));
+      throw new Error(data?.message || 'Download failed');
+    }
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName || `medical-record-${id}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
   async getPatientProfile(): Promise<any> {
     return this.request('/api/patient/profile');
   }

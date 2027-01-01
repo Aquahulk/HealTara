@@ -15,7 +15,7 @@ interface BookAppointmentModalProps {
     doctorId?: number | null;
     doctorName?: string;
     // Optional: if not provided, booking can be handled externally or we skip
-    onSubmit?: (payload: { doctorId: number; date: string; time: string; reason?: string }) => Promise<void>;
+    onSubmit?: (payload: { doctorId: number; date: string; time: string; reason?: string; familyMemberId?: number }) => Promise<void>;
     // Deprecated: the modal reads auth internally now; props kept for compatibility
     patientLoggedIn?: boolean;
     patientRole?: string | null;
@@ -44,6 +44,8 @@ export default function BookAppointmentModal({
     type HourAvailabilityData = { periodMinutes: number; hours: { hour: string; capacity: number; bookedCount: number; isFull: boolean; labelFrom: string; labelTo: string }[] };
     const [hourAvailability, setHourAvailability] = useState<HourAvailabilityData | null>(null);
     const [reason, setReason] = useState("");
+    const [familyMembers, setFamilyMembers] = useState<any[]>([]);
+    const [familyMemberId, setFamilyMemberId] = useState<string>("");
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [success, setSuccess] = useState<string | null>(null);
@@ -86,6 +88,15 @@ export default function BookAppointmentModal({
     }, [doctor]);
 
     const isOpen = open ?? Boolean(effectiveDoctorId);
+
+    useEffect(() => {
+        if (!isOpen || effectivePatientRole !== "PATIENT") return;
+        let cancelled = false;
+        apiClient.getFamilyMembers()
+            .then((list) => { if (!cancelled) setFamilyMembers(Array.isArray(list) ? list : []); })
+            .catch(() => { if (!cancelled) setFamilyMembers([]); });
+        return () => { cancelled = true; };
+    }, [isOpen, effectivePatientRole]);
 
     if (!isOpen) return null;
 
@@ -276,7 +287,8 @@ export default function BookAppointmentModal({
                 doctorId: effectiveDoctorId,
                 date: dateOnly,
                 time: (time || selectedDateTime.toTimeString().slice(0,5)),
-                reason: reason || undefined
+                reason: reason || undefined,
+                familyMemberId: familyMemberId ? Number(familyMemberId) : undefined
             };
     
             const bc = bcRef.current;
@@ -737,6 +749,22 @@ export default function BookAppointmentModal({
                         </div>
                     </div>
 					</div>
+					{familyMembers.length > 0 && (
+					<div>
+						<label className="block text-sm font-medium mb-1" htmlFor="booking-for">Appointment for</label>
+						<select
+							id="booking-for"
+							value={familyMemberId}
+							onChange={(e) => setFamilyMemberId(e.target.value)}
+							className="w-full rounded-lg border border-gray-300 px-3 py-2 bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+						>
+							<option value="">Myself</option>
+							{familyMembers.map((m: any) => (
+								<option key={m.id} value={m.id}>{m.name} ({m.relation})</option>
+							))}
+						</select>
+					</div>
+					)}
 					<div>
 						<label className="block text-sm font-medium mb-1">Reason (optional)</label>
 						<textarea

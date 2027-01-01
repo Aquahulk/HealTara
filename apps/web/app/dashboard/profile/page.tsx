@@ -8,6 +8,7 @@ import LocationPicker from '@/components/LocationPicker';
 import Header from '@/components/Header';
 import DesktopSidebar from '@/components/DesktopSidebar';
 import PatientProfileForm from '@/components/PatientProfileForm';
+import FamilyRecordsSection from '@/components/FamilyRecordsSection';
 
 export default function DoctorProfilePage() {
   const { user } = useAuth();
@@ -103,6 +104,9 @@ export default function DoctorProfilePage() {
         <div className="py-8 px-4 sm:px-6 lg:px-8 md:ml-[var(--sidebar-width,14rem)]">
           <div className="max-w-3xl mx-auto rounded-2xl bg-white shadow-lg">
             <PatientProfileForm />
+            <div className="border-t border-gray-100">
+              <FamilyRecordsSection />
+            </div>
           </div>
         </div>
       </div>

@@ -97,8 +97,8 @@ async function getHospitalCandidates(prismaClient: PrismaClient): Promise<any[]>
         (SELECT COUNT(*)::int FROM "departments" WHERE "hospital_id" = h.id) as dept_count,
         (SELECT COUNT(*)::int FROM "hospital_doctors" WHERE "hospital_id" = h.id) as doc_count,
         (SELECT COUNT(*)::int FROM "appointments" WHERE "doctor_id" IN (SELECT "doctor_id" FROM "hospital_doctors" WHERE "hospital_id" = h.id)) as appt_count,
-        (SELECT COUNT(*)::int FROM "comments" WHERE entity_type = 'hospital' AND entity_id = CAST(h.id AS TEXT) AND is_active = true) as review_count,
-        (SELECT COALESCE(AVG(rating), 0)::float FROM "comments" WHERE entity_type = 'hospital' AND entity_id = CAST(h.id AS TEXT) AND is_active = true AND rating IS NOT NULL) as avg_rating
+        (SELECT COUNT(*)::int FROM "comments" WHERE entity_type = 'hospital' AND entity_id = CAST(h.id AS TEXT) AND is_active = true AND parent_id IS NULL AND rating IS NOT NULL) as review_count,
+        (SELECT COALESCE(AVG(rating), 0)::float FROM "comments" WHERE entity_type = 'hospital' AND entity_id = CAST(h.id AS TEXT) AND is_active = true AND parent_id IS NULL AND rating IS NOT NULL) as avg_rating
       FROM "hospitals" h
       WHERE h.status = 'ACTIVE' AND h.verification_status = 'APPROVED'
       ORDER BY h.id ASC
@@ -424,6 +424,7 @@ app.use((req, res, next) => {
 // 📦 ROUTE IMPORTS - Modular route handlers
 // ============================================================================
 import staffRoutes from './routes/staffRoutes';
+import { familyRouter, recordsRouter, ensureFamilyRecordsSchema } from './routes/patientFamilyRecords';
 import staffAssignmentRoutes from './routes/staffAssignmentRoutes';
 
 // ============================================================================
@@ -434,6 +435,8 @@ import staffAssignmentRoutes from './routes/staffAssignmentRoutes';
 // 👥 STAFF & ASSIGNMENT ROUTES - Slot Administrator System
 // ============================================================================
 app.use('/api/staff', staffRoutes);
+app.use('/api/patient/family', familyRouter);
+app.use('/api/patient/records', recordsRouter);
 app.use('/api/staff/assignments', staffAssignmentRoutes);
 
 // Static file serving for uploads (logos, photos)
@@ -1460,8 +1463,8 @@ app.get('/api/doctors', async (req: Request, res: Response) => {
         dp.slug,
         dp.profile_image,
         (SELECT COUNT(*)::int FROM "appointments" WHERE "doctor_id" = u.id) as appt_count,
-        (SELECT COUNT(*)::int FROM "comments" WHERE entity_type = 'doctor' AND entity_id = CAST(u.id AS TEXT) AND is_active = true) as review_count,
-        (SELECT COALESCE(AVG(rating), 0)::float FROM "comments" WHERE entity_type = 'doctor' AND entity_id = CAST(u.id AS TEXT) AND is_active = true AND rating IS NOT NULL) as avg_rating,
+        (SELECT COUNT(*)::int FROM "comments" WHERE entity_type = 'doctor' AND entity_id = CAST(u.id AS TEXT) AND is_active = true AND parent_id IS NULL AND rating IS NOT NULL) as review_count,
+        (SELECT COALESCE(AVG(rating), 0)::float FROM "comments" WHERE entity_type = 'doctor' AND entity_id = CAST(u.id AS TEXT) AND is_active = true AND parent_id IS NULL AND rating IS NOT NULL) as avg_rating,
         (
           SELECT json_build_object(
             'id', h.id,
@@ -1532,11 +1535,20 @@ app.get('/api/doctors', async (req: Request, res: Response) => {
   }
 });
 
+// ============================================================================
+// ⭐ REVIEWS / COMMENTS / RATINGS
+// Reading is public. Writing requires auth; the reviewer's name/email/userId
+// always come from the JWT + DB, never from the request body. One active
+// top-level review per user per doctor/hospital (re-posting updates it).
+// is_verified is true only when the reviewer has a completed or past
+// (non-cancelled) appointment with that doctor / a doctor of that hospital.
+// Aggregates count only top-level rated reviews, never replies.
+// ============================================================================
 async function ensureCommentsSchema() {
   await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "public"."comments" (
     id SERIAL PRIMARY KEY,
     entity_type TEXT NOT NULL,
-    entity_id INTEGER NOT NULL,
+    entity_id TEXT NOT NULL,
     user_id INTEGER,
     parent_id INTEGER,
     name VARCHAR(255) NOT NULL,
@@ -1548,6 +1560,21 @@ async function ensureCommentsSchema() {
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   )`);
+  // Older installs may have entity_id as INTEGER, which breaks every
+  // `entity_id = CAST(id AS TEXT)` aggregate; normalise it to TEXT.
+  await prisma.$executeRawUnsafe(`DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public' AND table_name = 'comments'
+                 AND column_name = 'entity_id' AND data_type = 'integer') THEN
+      ALTER TABLE "public"."comments" ALTER COLUMN entity_id TYPE TEXT USING entity_id::text;
+    END IF;
+  END $$;`);
+  await prisma.$executeRawUnsafe(`ALTER TABLE "public"."comments" ADD COLUMN IF NOT EXISTS user_id INTEGER`);
+  await prisma.$executeRawUnsafe(`ALTER TABLE "public"."comments" ADD COLUMN IF NOT EXISTS parent_id INTEGER`);
+  await prisma.$executeRawUnsafe(`ALTER TABLE "public"."comments" ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT false`);
+  await prisma.$executeRawUnsafe(`ALTER TABLE "public"."comments" ALTER COLUMN is_verified SET DEFAULT false`);
+  await prisma.$executeRawUnsafe(`ALTER TABLE "public"."comments" ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT true`);
+  await prisma.$executeRawUnsafe(`ALTER TABLE "public"."comments" ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP`);
   await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "public"."comment_reactions" (
     id SERIAL PRIMARY KEY,
     comment_id INTEGER NOT NULL,
@@ -1559,178 +1586,360 @@ async function ensureCommentsSchema() {
     CREATE UNIQUE INDEX IF NOT EXISTS uq_comment_reaction ON "public"."comment_reactions"(comment_id, user_id, reaction_type);
   EXCEPTION WHEN others THEN NULL; END $$;`);
   await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS idx_comments_entity ON "public"."comments"(entity_type, entity_id, is_active, created_at)`);
+  await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS idx_comments_user_entity ON "public"."comments"(user_id, entity_type, entity_id)`);
+}
+
+function parseReviewRating(v: any): number | null {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : null;
+}
+
+async function reviewerIdentity(userId: number): Promise<{ name: string; email: string } | null> {
+  const u: any = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { email: true, patientProfile: { select: { name: true } } },
+  });
+  if (!u) return null;
+  const fromEmail = String(u.email || '').split('@')[0].replace(/[._-]+/g, ' ')
+    .replace(/\b\w/g, (c: string) => c.toUpperCase());
+  return { name: u.patientProfile?.name || fromEmail || 'Patient', email: u.email };
+}
+
+async function hasVerifiedVisit(userId: number, entityType: string, entityId: number): Promise<boolean> {
+  try {
+    if (entityType === 'doctor') {
+      const appt = await prisma.appointment.findFirst({
+        where: {
+          patientId: userId, doctorId: entityId,
+          OR: [{ status: 'COMPLETED' }, { status: { not: 'CANCELLED' }, date: { lt: new Date() } }],
+        },
+        select: { id: true },
+      });
+      return !!appt;
+    }
+    const rows: any[] = await prisma.$queryRaw`
+      SELECT a.id FROM "appointments" a
+      JOIN "hospital_doctors" hd ON hd.doctor_id = a.doctor_id
+      WHERE a.user_id = ${userId} AND hd.hospital_id = ${entityId}
+        AND (a.status = 'COMPLETED'
+             OR (a.status <> 'CANCELLED' AND a.appointment_date < NOW()))
+      LIMIT 1`;
+    return rows.length > 0;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function ratingAggregate(entityType: string, entityId: number) {
+  const rows: any[] = await prisma.$queryRaw`
+    SELECT COALESCE(AVG(rating), 0)::float AS average_rating,
+           COUNT(*)::int AS total_reviews,
+           COUNT(*) FILTER (WHERE rating = 1)::int AS rating_1,
+           COUNT(*) FILTER (WHERE rating = 2)::int AS rating_2,
+           COUNT(*) FILTER (WHERE rating = 3)::int AS rating_3,
+           COUNT(*) FILTER (WHERE rating = 4)::int AS rating_4,
+           COUNT(*) FILTER (WHERE rating = 5)::int AS rating_5
+    FROM "public"."comments"
+    WHERE entity_type = ${entityType} AND entity_id = ${String(entityId)}
+      AND is_active = true AND parent_id IS NULL AND rating IS NOT NULL`;
+  const r = rows[0] || {};
+  return {
+    averageRating: Math.round((Number(r.average_rating) || 0) * 10) / 10,
+    totalReviews: Number(r.total_reviews) || 0,
+    ratingDistribution: {
+      1: Number(r.rating_1) || 0, 2: Number(r.rating_2) || 0, 3: Number(r.rating_3) || 0,
+      4: Number(r.rating_4) || 0, 5: Number(r.rating_5) || 0,
+    },
+    entityType, entityId: String(entityId),
+  };
+}
+
+function broadcastRating(entityType: string, entityId: number) {
+  try {
+    io.to(`${entityType}:${entityId}`).emit('rating:updated', { entityType, entityId: String(entityId) });
+    io.emit('rating:updated', { entityType, entityId: String(entityId) });
+  } catch (_) {}
 }
 
 app.get('/api/comments', async (req: Request, res: Response) => {
   try {
     await ensureCommentsSchema();
     const entityType = String(req.query.entityType || '');
-    const entityIdRaw = String(req.query.entityId || '');
-    const page = parseInt(String(req.query.page || '1'), 10);
-    const limit = parseInt(String(req.query.limit || '10'), 10);
-    if (!entityType || !entityIdRaw) return res.status(400).json({ error: 'entityType and entityId are required' });
+    const entityId = parseInt(String(req.query.entityId || ''), 10);
     if (!['doctor', 'hospital'].includes(entityType)) return res.status(400).json({ error: 'entityType must be "doctor" or "hospital"' });
-    const entityId = parseInt(entityIdRaw, 10);
-    if (!Number.isFinite(entityId)) return res.status(400).json({ error: 'entityId must be a number' });
-    const safePage = Math.max(1, Number.isFinite(page) ? page : 1);
-    const safeLimit = Math.min(100, Math.max(1, Number.isFinite(limit) ? limit : 10));
+    if (!Number.isFinite(entityId) || entityId <= 0) return res.status(400).json({ error: 'entityId must be a number' });
+    const safePage = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
+    const safeLimit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '10'), 10) || 10));
     const offset = (safePage - 1) * safeLimit;
-    const rows = await prisma.$queryRaw`
-      SELECT 
-        c.id,
-        c.name,
-        c.email,
-        c.rating,
-        c.comment,
-        c.is_verified,
-        c.created_at,
-        c.parent_id,
-        COALESCE(pp.name, split_part(u.email, '@', 1)) as user_name,
-        null::text as user_avatar,
-        (SELECT COUNT(*)::int FROM "public"."comments" WHERE parent_id = c.id AND is_active = true) as reply_count
-      FROM "public"."comments" c
-      LEFT JOIN "public"."users" u ON c.user_id = u.id
-      LEFT JOIN "public"."patient_profiles" pp ON pp.user_id = u.id
-      WHERE c.entity_type = ${entityType} AND c.entity_id = ${String(entityId)} AND c.is_active = true
-      ORDER BY c.created_at DESC
-      LIMIT ${safeLimit} OFFSET ${offset}
-    `;
-    const countRows: any[] = await prisma.$queryRaw`
-      SELECT COUNT(*)::int as total FROM "public"."comments" WHERE entity_type = ${entityType} AND entity_id = ${String(entityId)} AND is_active = true
-    `;
+    const topLevelOnly = String(req.query.topLevel || '') === 'true';
+    // Never expose reviewer email publicly.
+    const rows = await prisma.$queryRawUnsafe(
+      `SELECT c.id, c.entity_type, c.entity_id, c.user_id, c.name, c.rating, c.comment,
+              c.is_verified, c.created_at, c.updated_at, c.parent_id,
+              COALESCE(pp.name, c.name) AS user_name, NULL::text AS user_avatar,
+              (SELECT COUNT(*)::int FROM "public"."comments" WHERE parent_id = c.id AND is_active = true) AS reply_count
+       FROM "public"."comments" c
+       LEFT JOIN "public"."users" u ON c.user_id = u.id
+       LEFT JOIN "public"."patient_profiles" pp ON pp.user_id = u.id
+       WHERE c.entity_type = $1 AND c.entity_id = $2 AND c.is_active = true
+         ${topLevelOnly ? 'AND c.parent_id IS NULL' : ''}
+       ORDER BY c.created_at DESC LIMIT $3 OFFSET $4`,
+      entityType, String(entityId), safeLimit, offset);
+    const countRows: any[] = await prisma.$queryRawUnsafe(
+      `SELECT COUNT(*)::int AS total FROM "public"."comments"
+       WHERE entity_type = $1 AND entity_id = $2 AND is_active = true
+         ${topLevelOnly ? 'AND parent_id IS NULL' : ''}`,
+      entityType, String(entityId));
     const total = countRows[0]?.total ?? 0;
-    return res.json({ success: true, data: rows, pagination: { page: safePage, limit: safeLimit, total, totalPages: Math.ceil(total / safeLimit) } });
+    const aggregate = await ratingAggregate(entityType, entityId);
+    return res.json({
+      success: true, data: rows, aggregate,
+      pagination: { page: safePage, limit: safeLimit, total, totalPages: Math.ceil(total / safeLimit) },
+    });
   } catch (e) {
     console.error('get comments error', e);
     return res.status(500).json({ error: 'Failed to fetch comments' });
   }
 });
 
-app.post('/api/comments', async (req: Request, res: Response) => {
+app.get('/api/ratings', async (req: Request, res: Response) => {
   try {
     await ensureCommentsSchema();
-    const { entityType, entityId, userId, name, email, rating, comment, parentId = null } = req.body || {};
-    
-    // Validate required fields (relaxed validation for anonymous users or missing userId)
-    if (!entityType || !entityId || !rating || !comment) {
-      return res.status(400).json({ error: 'entityType, entityId, rating, comment are required' });
-    }
-    
-    if (!['doctor', 'hospital'].includes(String(entityType))) return res.status(400).json({ error: 'entityType must be "doctor" or "hospital"' });
-    const r = parseInt(String(rating), 10);
-    if (!(r >= 1 && r <= 5)) return res.status(400).json({ error: 'Rating must be between 1 and 5' });
-    
-    let finalName = name || 'Anonymous';
-    let finalEmail = email || 'anonymous@example.com';
-    let finalUserId = userId ? parseInt(String(userId), 10) : null;
+    const entityType = String(req.query.entityType || '');
+    const entityId = parseInt(String(req.query.entityId || ''), 10);
+    if (!['doctor', 'hospital'].includes(entityType)) return res.status(400).json({ error: 'entityType must be "doctor" or "hospital"' });
+    if (!Number.isFinite(entityId) || entityId <= 0) return res.status(400).json({ error: 'entityId must be a number' });
+    return res.json({ success: true, data: await ratingAggregate(entityType, entityId) });
+  } catch (e) {
+    console.error('get ratings error', e);
+    return res.status(500).json({ error: 'Failed to fetch ratings' });
+  }
+});
 
-    // If userId is provided but name/email are missing, try to fetch from DB
-    if (finalUserId && (!name || !email)) {
-      try {
-        const u = await prisma.user.findUnique({ 
-          where: { id: finalUserId }, 
-          select: { email: true, patientProfile: { select: { name: true } } } 
-        });
-        
-        if (u) {
-          finalEmail = email || u.email || 'unknown@example.com';
-          finalName = name || u.patientProfile?.name || (u.email ? u.email.split('@')[0] : 'Anonymous');
-        }
-      } catch (e) {
-        console.warn('Failed to fetch user details for comment:', e);
-      }
+app.post('/api/comments', authMiddleware, async (req: Request, res: Response) => {
+  try {
+    await ensureCommentsSchema();
+    const userId = req.user!.userId;
+    // name/email/userId/isVerified from the client are deliberately ignored.
+    const { entityType, entityId: entityIdRaw, rating, comment, parentId } = req.body || {};
+    if (!['doctor', 'hospital'].includes(String(entityType))) {
+      return res.status(400).json({ error: 'entityType must be "doctor" or "hospital"' });
     }
-    
-    const rows: any[] = await prisma.$queryRaw`
-      INSERT INTO "public"."comments" (
-        entity_type, entity_id, user_id, parent_id, name, email, rating, comment, is_verified, is_active, created_at
-      )
-      VALUES (
-        ${String(entityType)},
-        ${String(entityId)},
-        ${finalUserId},
-        ${parentId ? parseInt(String(parentId), 10) : null},
-        ${String(finalName)},
-        ${String(finalEmail)},
-        ${r},
-        ${String(comment)},
-        false,
-        true,
-        NOW()
-      )
-      RETURNING id, name, email, rating, comment, created_at, is_verified, parent_id
-    `;
+    const entityId = parseInt(String(entityIdRaw), 10);
+    if (!Number.isFinite(entityId) || entityId <= 0) return res.status(400).json({ error: 'entityId must be a number' });
+    const text = typeof comment === 'string' ? comment.trim().slice(0, 2000) : '';
+    if (!text) return res.status(400).json({ error: 'Review text is required' });
 
-    const result = rows[0];
-    try {
-      const idNum = parseInt(String(entityId), 10);
-      if (entityType === 'hospital') {
-        io.to(`hospital:${idNum}`).emit('rating:updated', { entityType, entityId: String(entityId) });
-      } else if (entityType === 'doctor') {
-        io.to(`doctor:${idNum}`).emit('rating:updated', { entityType, entityId: String(entityId) });
-      }
-      io.emit('rating:updated', { entityType, entityId: String(entityId) });
-    } catch (e) {
-      console.error('broadcast rating failed', e);
+    const identity = await reviewerIdentity(userId);
+    if (!identity) return res.status(401).json({ error: 'User not found' });
+
+    const parent = parentId ? parseInt(String(parentId), 10) : null;
+    if (parent) {
+      const parents: any[] = await prisma.$queryRaw`
+        SELECT id FROM "public"."comments"
+        WHERE id = ${parent} AND entity_type = ${String(entityType)}
+          AND entity_id = ${String(entityId)} AND is_active = true`;
+      if (!parents.length) return res.status(404).json({ error: 'Parent comment not found' });
+      const rows: any[] = await prisma.$queryRaw`
+        INSERT INTO "public"."comments"
+          (entity_type, entity_id, user_id, parent_id, name, email, rating, comment, is_verified, is_active, created_at, updated_at)
+        VALUES (${String(entityType)}, ${String(entityId)}, ${userId}, ${parent},
+                ${identity.name}, ${identity.email}, NULL, ${text}, false, true, NOW(), NOW())
+        RETURNING id, entity_type, entity_id, user_id, name, rating, comment, created_at, updated_at, is_verified, parent_id`;
+      return res.status(201).json({ success: true, data: rows[0], message: 'Reply posted successfully' });
     }
-    return res.json({ success: true, data: result, message: 'Comment posted successfully' });
+
+    const r = parseReviewRating(rating);
+    if (r === null) return res.status(400).json({ error: 'Rating must be a whole number between 1 and 5' });
+
+    // The reviewed doctor/hospital must exist.
+    if (entityType === 'doctor') {
+      const doc = await prisma.user.findUnique({ where: { id: entityId }, select: { role: true } });
+      if (!doc || doc.role !== 'DOCTOR') return res.status(404).json({ error: 'Doctor not found' });
+    } else {
+      const hosp = await prisma.hospital.findUnique({ where: { id: entityId }, select: { id: true } });
+      if (!hosp) return res.status(404).json({ error: 'Hospital not found' });
+    }
+
+    const isVerified = await hasVerifiedVisit(userId, String(entityType), entityId);
+
+    // One review per user per entity: re-posting updates the existing review.
+    const existing: any[] = await prisma.$queryRaw`
+      SELECT id FROM "public"."comments"
+      WHERE user_id = ${userId} AND entity_type = ${String(entityType)}
+        AND entity_id = ${String(entityId)} AND parent_id IS NULL AND is_active = true
+      ORDER BY created_at DESC LIMIT 1`;
+    let rows: any[];
+    let updated = false;
+    if (existing.length) {
+      updated = true;
+      rows = await prisma.$queryRaw`
+        UPDATE "public"."comments"
+        SET rating = ${r}, comment = ${text}, name = ${identity.name}, email = ${identity.email},
+            is_verified = ${isVerified}, updated_at = NOW()
+        WHERE id = ${existing[0].id}
+        RETURNING id, entity_type, entity_id, user_id, name, rating, comment, created_at, updated_at, is_verified, parent_id`;
+    } else {
+      rows = await prisma.$queryRaw`
+        INSERT INTO "public"."comments"
+          (entity_type, entity_id, user_id, parent_id, name, email, rating, comment, is_verified, is_active, created_at, updated_at)
+        VALUES (${String(entityType)}, ${String(entityId)}, ${userId}, NULL,
+                ${identity.name}, ${identity.email}, ${r}, ${text}, ${isVerified}, true, NOW(), NOW())
+        RETURNING id, entity_type, entity_id, user_id, name, rating, comment, created_at, updated_at, is_verified, parent_id`;
+    }
+    broadcastRating(String(entityType), entityId);
+    return res.status(updated ? 200 : 201).json({
+      success: true, data: rows[0], updated,
+      aggregate: await ratingAggregate(String(entityType), entityId),
+      message: updated ? 'Your review has been updated' : 'Review posted successfully',
+    });
   } catch (e) {
     console.error('post comment error', e);
-    return res.status(500).json({ error: 'Failed to post comment' });
+    return res.status(500).json({ error: 'Failed to post review' });
   }
 });
 
-app.patch('/api/comments', async (req: Request, res: Response) => {
+// PATCH = reply (back-compat) or, with { action: 'edit' }, edit own review.
+app.patch('/api/comments', authMiddleware, async (req: Request, res: Response) => {
   try {
     await ensureCommentsSchema();
-    const { commentId, userId, name, email, rating, comment } = req.body || {};
-    if (!commentId || !userId || !comment) return res.status(400).json({ error: 'commentId, userId, and comment are required' });
-    const parentRows = await prisma.$queryRaw(`SELECT entity_type, entity_id FROM "public"."comments" WHERE id = ${parseInt(String(commentId), 10)} AND is_active = true`);
-    if (parentRows.length === 0) return res.status(404).json({ error: 'Parent comment not found' });
-    const { entity_type, entity_id } = parentRows[0];
-    let finalName = name;
-    let finalEmail = email;
-    if (!finalName || !finalEmail) {
-      try {
-        const u = await prisma.user.findUnique({ where: { id: parseInt(String(userId), 10) }, select: { email: true } });
-        const makeName = (em?: string | null) => {
-          if (!em) return 'Anonymous';
-          const base = String(em).split('@')[0] || '';
-          return base ? base.replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Anonymous';
-        };
-        finalEmail = finalEmail || u?.email || 'unknown@example.com';
-        finalName = finalName || makeName(finalEmail);
-      } catch {}
+    const userId = req.user!.userId;
+    const { commentId, comment, rating, action } = req.body || {};
+    const cid = parseInt(String(commentId), 10);
+    const text = typeof comment === 'string' ? comment.trim().slice(0, 2000) : '';
+    if (!Number.isFinite(cid) || !text) return res.status(400).json({ error: 'commentId and comment are required' });
+    const identity = await reviewerIdentity(userId);
+    if (!identity) return res.status(401).json({ error: 'User not found' });
+
+    if (action === 'edit') {
+      const rows0: any[] = await prisma.$queryRaw`
+        SELECT id, user_id, entity_type, entity_id, parent_id FROM "public"."comments"
+        WHERE id = ${cid} AND is_active = true`;
+      if (!rows0.length) return res.status(404).json({ error: 'Review not found' });
+      if (rows0[0].user_id !== userId && req.user!.role !== 'ADMIN') {
+        return res.status(403).json({ error: 'You can only edit your own review' });
+      }
+      const isTopLevel = rows0[0].parent_id === null;
+      const r = rating === undefined ? null : parseReviewRating(rating);
+      if (isTopLevel && rating !== undefined && r === null) {
+        return res.status(400).json({ error: 'Rating must be a whole number between 1 and 5' });
+      }
+      const isVerified = isTopLevel
+        ? await hasVerifiedVisit(rows0[0].user_id, rows0[0].entity_type, parseInt(rows0[0].entity_id, 10))
+        : false;
+      const rows: any[] = await prisma.$queryRawUnsafe(
+        `UPDATE "public"."comments"
+         SET comment = $1, rating = COALESCE($2, rating), is_verified = $3, updated_at = NOW()
+         WHERE id = $4
+         RETURNING id, entity_type, entity_id, user_id, name, rating, comment, created_at, updated_at, is_verified, parent_id`,
+        text, isTopLevel ? r : null, isVerified, cid);
+      broadcastRating(rows0[0].entity_type, parseInt(rows0[0].entity_id, 10));
+      return res.json({ success: true, data: rows[0], message: 'Review updated' });
     }
-    const rows = await prisma.$queryRaw(`
-      INSERT INTO "public"."comments" (entity_type, entity_id, parent_id, user_id, name, email, rating, comment)
-      VALUES (${String(entity_type)}, ${String(entity_id)}, ${parseInt(String(commentId), 10)}, ${parseInt(String(userId), 10)}, ${String(finalName)}, ${String(finalEmail)}, ${rating ? parseInt(String(rating), 10) : null}, ${String(comment)})
-      RETURNING id, name, email, rating, comment, created_at, parent_id
-    `);
-    return res.json({ success: true, data: rows[0], message: 'Reply posted successfully' });
+
+    const parentRows: any[] = await prisma.$queryRaw`
+      SELECT entity_type, entity_id FROM "public"."comments" WHERE id = ${cid} AND is_active = true`;
+    if (!parentRows.length) return res.status(404).json({ error: 'Parent comment not found' });
+    const rows: any[] = await prisma.$queryRaw`
+      INSERT INTO "public"."comments"
+        (entity_type, entity_id, parent_id, user_id, name, email, rating, comment, is_verified, is_active, created_at, updated_at)
+      VALUES (${parentRows[0].entity_type}, ${String(parentRows[0].entity_id)}, ${cid}, ${userId},
+              ${identity.name}, ${identity.email}, NULL, ${text}, false, true, NOW(), NOW())
+      RETURNING id, entity_type, entity_id, user_id, name, rating, comment, created_at, updated_at, is_verified, parent_id`;
+    return res.status(201).json({ success: true, data: rows[0], message: 'Reply posted successfully' });
   } catch (e) {
-    console.error('reply comment error', e);
-    return res.status(500).json({ error: 'Failed to add reply' });
+    console.error('reply/edit comment error', e);
+    return res.status(500).json({ error: 'Failed to save comment' });
   }
 });
 
-app.put('/api/comments', async (req: Request, res: Response) => {
+// PUT /api/comments = reaction (back-compat, now authenticated).
+// PUT /api/comments/:id = edit own review. DELETE = soft-delete own/admin.
+app.put('/api/comments', authMiddleware, async (req: Request, res: Response) => {
   try {
     await ensureCommentsSchema();
-    const { commentId, userId, reactionType } = req.body || {};
-    if (!commentId || !userId || !reactionType) return res.status(400).json({ error: 'commentId, userId, and reactionType are required' });
-    if (!['helpful', 'not_helpful', 'spam'].includes(String(reactionType))) return res.status(400).json({ error: 'reactionType must be "helpful", "not_helpful", or "spam"' });
-    await prisma.$executeRaw(`
+    const { commentId, reactionType } = req.body || {};
+    const cid = parseInt(String(commentId), 10);
+    if (!Number.isFinite(cid) || !reactionType) return res.status(400).json({ error: 'commentId and reactionType are required' });
+    if (!['helpful', 'not_helpful', 'spam'].includes(String(reactionType))) {
+      return res.status(400).json({ error: 'reactionType must be "helpful", "not_helpful", or "spam"' });
+    }
+    const exists: any[] = await prisma.$queryRaw`
+      SELECT id FROM "public"."comments" WHERE id = ${cid} AND is_active = true`;
+    if (!exists.length) return res.status(404).json({ error: 'Comment not found' });
+    await prisma.$executeRaw`
       INSERT INTO "public"."comment_reactions" (comment_id, user_id, reaction_type)
-      VALUES (${parseInt(String(commentId), 10)}, ${parseInt(String(userId), 10)}, ${String(reactionType)})
-      ON CONFLICT (comment_id, user_id, reaction_type) DO UPDATE SET created_at = CURRENT_TIMESTAMP
-    `);
+      VALUES (${cid}, ${req.user!.userId}, ${String(reactionType)})
+      ON CONFLICT (comment_id, user_id, reaction_type) DO UPDATE SET created_at = CURRENT_TIMESTAMP`;
     return res.json({ success: true, message: 'Reaction added successfully' });
   } catch (e) {
     console.error('add reaction error', e);
     return res.status(500).json({ error: 'Failed to add reaction' });
   }
 });
+
+app.put('/api/comments/:id', authMiddleware, async (req: Request, res: Response) => {
+  req.body = { ...(req.body || {}), commentId: req.params.id, action: 'edit' };
+  // Re-dispatch through the PATCH handler logic by direct invocation is not
+  // possible; replicate the ownership-checked update here via fetch-free path:
+  try {
+    await ensureCommentsSchema();
+    const userId = req.user!.userId;
+    const cid = parseInt(String(req.params.id), 10);
+    const text = typeof req.body?.comment === 'string' ? req.body.comment.trim().slice(0, 2000) : '';
+    if (!Number.isFinite(cid) || !text) return res.status(400).json({ error: 'comment is required' });
+    const rows0: any[] = await prisma.$queryRaw`
+      SELECT id, user_id, entity_type, entity_id, parent_id FROM "public"."comments"
+      WHERE id = ${cid} AND is_active = true`;
+    if (!rows0.length) return res.status(404).json({ error: 'Review not found' });
+    if (rows0[0].user_id !== userId && req.user!.role !== 'ADMIN') {
+      return res.status(403).json({ error: 'You can only edit your own review' });
+    }
+    const isTopLevel = rows0[0].parent_id === null;
+    const r = req.body?.rating === undefined ? null : parseReviewRating(req.body.rating);
+    if (isTopLevel && req.body?.rating !== undefined && r === null) {
+      return res.status(400).json({ error: 'Rating must be a whole number between 1 and 5' });
+    }
+    const isVerified = isTopLevel
+      ? await hasVerifiedVisit(rows0[0].user_id, rows0[0].entity_type, parseInt(rows0[0].entity_id, 10))
+      : false;
+    const rows: any[] = await prisma.$queryRawUnsafe(
+      `UPDATE "public"."comments"
+       SET comment = $1, rating = COALESCE($2, rating), is_verified = $3, updated_at = NOW()
+       WHERE id = $4
+       RETURNING id, entity_type, entity_id, user_id, name, rating, comment, created_at, updated_at, is_verified, parent_id`,
+      text, isTopLevel ? r : null, isVerified, cid);
+    broadcastRating(rows0[0].entity_type, parseInt(rows0[0].entity_id, 10));
+    return res.json({ success: true, data: rows[0], message: 'Review updated' });
+  } catch (e) {
+    console.error('edit comment error', e);
+    return res.status(500).json({ error: 'Failed to update review' });
+  }
+});
+
+async function deleteCommentHandler(req: Request, res: Response) {
+  try {
+    await ensureCommentsSchema();
+    const cid = parseInt(String(req.params.id ?? req.query.id ?? req.body?.commentId ?? ''), 10);
+    if (!Number.isFinite(cid)) return res.status(400).json({ error: 'Comment id is required' });
+    const rows0: any[] = await prisma.$queryRaw`
+      SELECT id, user_id, entity_type, entity_id FROM "public"."comments"
+      WHERE id = ${cid} AND is_active = true`;
+    if (!rows0.length) return res.status(404).json({ error: 'Review not found' });
+    if (rows0[0].user_id !== req.user!.userId && req.user!.role !== 'ADMIN') {
+      return res.status(403).json({ error: 'You can only delete your own review' });
+    }
+    await prisma.$executeRaw`
+      UPDATE "public"."comments" SET is_active = false, updated_at = NOW() WHERE id = ${cid}`;
+    broadcastRating(rows0[0].entity_type, parseInt(rows0[0].entity_id, 10));
+    return res.json({ success: true, message: 'Review deleted' });
+  } catch (e) {
+    console.error('delete comment error', e);
+    return res.status(500).json({ error: 'Failed to delete review' });
+  }
+}
+app.delete('/api/comments/:id', authMiddleware, deleteCommentHandler);
+app.delete('/api/comments', authMiddleware, deleteCommentHandler);
 
 // Fast suggestion cache
 const SUGGESTION_CACHE_MS = 60 * 1000; // 1 minute
@@ -1797,9 +2006,9 @@ app.get('/api/search/doctors', async (req: Request, res: Response) => {
           -- Medical Intent Match (1.0 bonus if in mapped specialties)
           CASE WHEN dp.specialization IN (${specialtyList}) THEN 1.0 ELSE 0.0 END as intent_match,
           -- Quality Score (Avg Rating)
-          (SELECT COALESCE(AVG(rating), 0)::float FROM "comments" WHERE entity_type = 'doctor' AND entity_id = CAST(u.id AS TEXT) AND is_active = true) as avg_rating,
+          (SELECT COALESCE(AVG(rating), 0)::float FROM "comments" WHERE entity_type = 'doctor' AND entity_id = CAST(u.id AS TEXT) AND is_active = true AND parent_id IS NULL AND rating IS NOT NULL) as avg_rating,
           -- Reliability Score (Review count)
-          (SELECT COUNT(*)::int FROM "comments" WHERE entity_type = 'doctor' AND entity_id = CAST(u.id AS TEXT) AND is_active = true) as review_count
+          (SELECT COUNT(*)::int FROM "comments" WHERE entity_type = 'doctor' AND entity_id = CAST(u.id AS TEXT) AND is_active = true AND parent_id IS NULL AND rating IS NOT NULL) as review_count
         FROM "users" u
         JOIN "doctor_profiles" dp ON u.id = dp.user_id
         WHERE u.role = 'DOCTOR' AND u.status = 'ACTIVE' AND dp.verification_status = 'APPROVED'
@@ -2133,7 +2342,7 @@ app.post('/api/appointments', authMiddleware, async (req: Request, res: Response
   if (user.role !== 'PATIENT') {
     return res.status(403).json({ message: 'Forbidden: Only patients can book appointments.' });
   }
-  const { doctorId, date, reason, notes, time } = req.body;
+  const { doctorId, date, reason, notes, time, familyMemberId } = req.body;
   const patientId = user.userId;
   if (!doctorId || !date || !time) {
     return res.status(400).json({ message: 'Doctor ID, date and time are required.' });
@@ -2184,7 +2393,32 @@ app.post('/api/appointments', authMiddleware, async (req: Request, res: Response
       return res.status(409).json({ message: 'Slot unavailable: capacity reached for this hour.' });
     }
 
-    const newAppointment = await prisma.appointment.create({
+    // Family booking: the appointment may be for a family member. Ownership
+    // is validated against the logged-in patient; the name is snapshotted so
+    // history survives later edits/removal of the family member.
+    let familyMember: { id: number; name: string } | null = null;
+    let patientNameSnapshot: string | null = null;
+    if (familyMemberId !== undefined && familyMemberId !== null && familyMemberId !== '') {
+      const fmId = Number(familyMemberId);
+      if (!Number.isInteger(fmId) || fmId <= 0) {
+        return res.status(400).json({ message: 'Invalid family member.' });
+      }
+      await ensureFamilyRecordsSchema();
+      const fmRows: any[] = await prisma.$queryRawUnsafe(
+        `SELECT id, name FROM "family_members" WHERE id = $1 AND user_id = $2`, fmId, patientId);
+      if (!fmRows.length) {
+        return res.status(400).json({ message: 'Family member not found.' });
+      }
+      familyMember = fmRows[0];
+      patientNameSnapshot = fmRows[0].name;
+    } else {
+      const profile = await prisma.patientProfile.findUnique({
+        where: { userId: patientId }, select: { name: true },
+      }).catch(() => null);
+      patientNameSnapshot = profile?.name || null;
+    }
+
+    const newAppointment: any = await prisma.appointment.create({
       data: {
         date: new Date(date),
         time: String(time),
@@ -2193,6 +2427,18 @@ app.post('/api/appointments', authMiddleware, async (req: Request, res: Response
         patient: { connect: { id: patientId } },
       },
     });
+    // Persist family link + snapshot via raw SQL so booking still succeeds if
+    // the migration has not run yet (ensure above creates the columns).
+    try {
+      await ensureFamilyRecordsSchema();
+      await prisma.$executeRawUnsafe(
+        `UPDATE "appointments" SET family_member_id = $1, patient_name = $2 WHERE id = $3`,
+        familyMember ? familyMember.id : null, patientNameSnapshot, newAppointment.id);
+      newAppointment.familyMemberId = familyMember ? familyMember.id : null;
+      newAppointment.patientName = patientNameSnapshot;
+    } catch (e) {
+      console.warn('family booking snapshot pending migration:', (e as any)?.message);
+    }
 
     // Clear availability cache for this doctor and date so next fetch is fresh
     availabilityCache.delete(`${doctorId}:${date}`);
@@ -4685,8 +4931,16 @@ app.patch('/api/slot-admin/appointments/:appointmentId', authMiddleware, slotAdm
   }
 });
 
-server.listen(port, () => {
-  console.log(`[server]: API Server running at http://localhost:${port}`);
+// Ensure family/records/comments schema before serving (production may not
+// have run the latest migration yet). Guarded + time-boxed: a DB outage at
+// boot must not prevent the server from starting; handlers re-ensure lazily.
+Promise.race([
+  Promise.allSettled([ensureFamilyRecordsSchema(), ensureCommentsSchema()]),
+  new Promise((resolve) => setTimeout(resolve, 8000)),
+]).finally(() => {
+  server.listen(port, () => {
+    console.log(`[server]: API Server running at http://localhost:${port}`);
+  });
 });
 
 // --- Geocoding proxy using Nominatim (OSM) with simple file cache ---
