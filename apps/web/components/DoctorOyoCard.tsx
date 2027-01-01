@@ -65,7 +65,7 @@ export default function DoctorOyoCard({ doctor, onBookAppointment, searchQuery, 
     let alive = true;
     fetch(`/api/ratings?entityType=doctor&entityId=${doctor.id}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (alive && d && typeof d.averageRating === "number") setRating(d); })
+      .then((d) => { const data = d?.data ?? d; if (alive && data && typeof data.averageRating === "number") setRating(data); })
       .catch(() => {});
     return () => { alive = false; };
   }, [doctor.id]);
