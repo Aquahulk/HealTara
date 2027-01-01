@@ -800,15 +800,20 @@ app.post('/api/login', async (req: Request, res: Response) => {
     // ============================================================================
     // 🔍 USER LOOKUP - Find user in database by email
     // ============================================================================
-    const user = await prisma.user.findUnique({ where: { email } });
-    if (!user) {
+    const user = await prisma.user.findUnique({ where: { email: String(email).trim() } });
+    if (!user || !user.password) {
       return res.status(401).json({ message: 'Invalid credentials' });
     }
-    
+
     // ============================================================================
     // 🔐 PASSWORD VERIFICATION - Compare input password with stored hash
     // ============================================================================
-    const isPasswordValid = await bcrypt.compare(password, user.password);
+    let isPasswordValid = false;
+    try {
+      isPasswordValid = await bcrypt.compare(password, user.password);
+    } catch {
+      return res.status(401).json({ message: 'Invalid credentials' });
+    }
     if (!isPasswordValid) {
       return res.status(401).json({ message: 'Invalid credentials' });
     }
@@ -830,7 +835,10 @@ app.post('/api/login', async (req: Request, res: Response) => {
     
     res.status(200).json({ message: 'Login successful', token: token });
   } catch (error: any) {
-    console.error('❌ LOGIN ERROR:', error);
+    console.error('❌ LOGIN ERROR:', error?.message || error);
+    if (String(error?.message || '').includes('JWT_SECRET')) {
+      return res.status(503).json({ message: 'Login is temporarily unavailable. Please try again shortly.' });
+    }
     res.status(500).json({ message: 'An error occurred during login' });
   }
 });
