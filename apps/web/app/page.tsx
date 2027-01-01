@@ -1405,7 +1405,7 @@ export default function HomePage() {
                 <div className="text-3xl mb-2">👨‍⚕️</div>
                 <h3 className="text-base font-bold text-gray-900 mb-1">Join 200+ Verified Doctors</h3>
                 <p className="text-xs text-gray-500 mb-3">Expand your practice and reach more patients</p>
-                <Link href="/register/doctor-hospital?role=doctor" prefetch
+                <Link href="/login/doctors?mode=register&role=doctor" prefetch
                   className="inline-block bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-semibold py-2 px-5 rounded-lg hover:from-blue-700 hover:to-indigo-700 transition-all shadow text-sm">
                   Register as Doctor
                 </Link>
@@ -1484,8 +1484,8 @@ export default function HomePage() {
             <div>
               <h3 className="text-sm font-bold mb-3 text-white">For Providers</h3>
               <ul className="space-y-2">
-                <li><Link href="/register/doctor-hospital?role=doctor" prefetch className="text-gray-400 hover:text-white transition-colors text-xs flex items-center gap-2"><UserCheck className="w-3 h-3" /> Doctor Sign-up</Link></li>
-                <li><Link href="/register/doctor-hospital?role=hospital" prefetch className="text-gray-400 hover:text-white transition-colors text-xs flex items-center gap-2"><Building2 className="w-3 h-3" /> Hospital Sign-up</Link></li>
+                <li><Link href="/login/doctors?mode=register&role=doctor" prefetch className="text-gray-400 hover:text-white transition-colors text-xs flex items-center gap-2"><UserCheck className="w-3 h-3" /> Doctor Sign-up</Link></li>
+                <li><Link href="/login/doctors?mode=register&role=hospital" prefetch className="text-gray-400 hover:text-white transition-colors text-xs flex items-center gap-2"><Building2 className="w-3 h-3" /> Hospital Sign-up</Link></li>
                 <li><Link href="/login/doctors" prefetch className="text-gray-400 hover:text-white transition-colors text-xs flex items-center gap-2"><Shield className="w-3 h-3" /> Doctor Login</Link></li>
                 <li><Link href="/slot-admin/login" prefetch className="text-gray-400 hover:text-white transition-colors text-xs flex items-center gap-2"><Activity className="w-3 h-3" /> Management</Link></li>
               </ul>

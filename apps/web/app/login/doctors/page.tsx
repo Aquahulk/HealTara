@@ -1,15 +1,17 @@
 "use client";
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import Header from '@/components/Header';
 import DesktopSidebar from '@/components/DesktopSidebar';
 
-export default function DoctorLoginPage() {
+function DoctorHospitalAuthPage() {
+  const searchParams = useSearchParams();
   const { login, register } = useAuth();
-  const [role, setRole] = useState<'doctor' | 'hospital'>('doctor');
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [role, setRole] = useState<'doctor' | 'hospital'>(searchParams.get('role') === 'hospital' ? 'hospital' : 'doctor');
+  const [mode, setMode] = useState<'login' | 'register'>(searchParams.get('mode') === 'register' ? 'register' : 'login');
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
@@ -110,7 +112,7 @@ export default function DoctorLoginPage() {
           <div>
             <label className="block text-sm font-medium text-gray-700">Email</label>
             <input
-              type="email"
+              type="text" inputMode="email" autoComplete="username"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="mt-1 w-full border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -156,5 +158,14 @@ export default function DoctorLoginPage() {
       </div>
       </div>
     </div>
+  );
+}
+// Single doctor/hospital login + register page for the whole site.
+// All provider CTAs link here with ?role=doctor|hospital&mode=login|register.
+export default function DoctorLoginPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-center text-gray-600">Loading…</div>}>
+      <DoctorHospitalAuthPage />
+    </Suspense>
   );
 }
