@@ -1022,7 +1022,7 @@ export default async function HospitalSitePage({ params }: { params: Promise<{ s
           <div className="border-t border-gray-800 mt-12 pt-8">
             <div className="flex flex-col md:flex-row justify-between items-center">
               <p className="text-gray-400 text-sm mb-4 md:mb-0">
-                &copy; 2024 {name}. All rights reserved. | Powered by Healtara
+                &copy; 2024 {name}. All rights reserved. | Powered by <a href="/" className="inline-flex items-center gap-1.5 hover:text-white"><img src="/logo-dark.svg" alt="HealTara" className="h-4 w-auto object-contain" />Healtara</a>
               </p>
               <div className="flex space-x-6 text-sm text-gray-400">
                 <a href="/privacy" className="hover:text-white transition-colors">Privacy Policy</a>

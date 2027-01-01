@@ -9,7 +9,7 @@ export default function NotFound() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 flex items-center justify-center px-4">
       <div className="text-center max-w-md">
-        <div className="text-6xl mb-4">🏥</div>
+        {/* Old: <div className="text-6xl mb-4">🏥</div> */}<img src="/logo.svg" alt="HealTara" className="h-20 w-auto mx-auto mb-4 object-contain" />
         <h1 className="text-4xl font-bold text-gray-800 mb-4">Page Not Found</h1>
         <p className="text-gray-600 mb-6">
           The doctor, hospital or page you are looking for could not be found.

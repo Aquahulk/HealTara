@@ -1467,9 +1467,8 @@ export default function HomePage() {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-6 mb-6">
             <div>
               <div className="flex items-center gap-2 mb-3">
-                <div className="w-8 h-8 bg-gradient-to-br from-emerald-500 to-blue-600 rounded-lg flex items-center justify-center">
-                  <Heart className="w-4 h-4 text-white" />
-                </div>
+                {/* Old footer mark: gradient box + <Heart /> icon */}
+                <img src="/logo-dark.svg" alt="HealTara" className="h-9 w-auto object-contain" />
                 <span className="text-base font-bold">Healtara</span>
               </div>
               <p className="text-gray-400 text-xs mb-4 leading-relaxed">Your trusted healthcare platform connecting patients with verified doctors and hospitals.</p>

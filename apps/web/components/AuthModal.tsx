@@ -9,6 +9,7 @@ export default function AuthModal({ open, onClose }: { open: boolean; onClose: (
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
       <div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <img src="/logo.svg" alt="HealTara" className="h-12 w-auto mx-auto mb-3 object-contain" />
         <h2 className="text-lg font-bold text-gray-900">Doctor / Hospital</h2>
         <p className="mt-2 text-sm text-gray-600">Login and registration are on one page.</p>
         <Link href="/login/doctors" className="mt-4 block rounded-lg bg-blue-600 px-4 py-2.5 font-semibold text-white hover:bg-blue-700">

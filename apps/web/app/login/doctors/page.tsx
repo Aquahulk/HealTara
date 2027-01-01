@@ -48,7 +48,7 @@ function DoctorHospitalAuthPage() {
       <div className="flex items-center justify-center px-4 py-8 md:ml-[var(--sidebar-width,14rem)] min-h-[calc(100vh-64px)]">
       <div className="w-full max-w-md bg-white rounded-xl shadow-lg p-6">
         <div className="text-center mb-6">
-          <div className="text-4xl mb-2">👨‍⚕️</div>
+          {/* Old: <div className="text-4xl mb-2">👨‍⚕️</div> */}<img src="/logo.svg" alt="HealTara" className="h-14 w-auto mx-auto mb-3 object-contain" />
           <h1 className="text-2xl font-bold text-gray-900">
             {role === 'doctor'
               ? (mode === 'login' ? 'Doctor Login' : 'Doctor Registration')

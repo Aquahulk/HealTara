@@ -474,7 +474,7 @@ export default async function HospitalSitePage({ params }: { params: Promise<{ i
             {logoUrl ? <img src={logoUrl} alt={name} className="h-6 w-auto rounded opacity-70" /> : <span className="text-lg">🏥</span>}
             <span className="text-sm font-medium text-gray-300">{name}</span>
           </div>
-          <p className="text-xs">© {new Date().getFullYear()} {name}. Powered by <a href="https://healtara.com" className="text-blue-400 hover:underline">Healtara</a></p>
+          <p className="text-xs flex items-center gap-2">© {new Date().getFullYear()} {name}. Powered by <a href="/" className="inline-flex items-center gap-1.5 text-blue-400 hover:underline"><img src="/logo-dark.svg" alt="HealTara" className="h-4 w-auto object-contain" />Healtara</a></p>
         </div>
       </footer>
 

@@ -295,7 +295,7 @@ export default async function DoctorSitePage({ params }: { params: Promise<{ slu
       <footer className="bg-gray-900 text-gray-400 py-8">
         <div className="max-w-5xl mx-auto px-4 text-center">
           <p className="text-sm">© {new Date().getFullYear()} {name}. All rights reserved.</p>
-          <p className="text-xs mt-2">Powered by <a href="https://healtara.com" className="text-blue-400 hover:underline">Healtara</a></p>
+          <p className="text-xs mt-2 flex items-center justify-center gap-2">Powered by <a href="/" className="inline-flex items-center gap-1.5 text-blue-400 hover:underline"><img src="/logo-dark.svg" alt="HealTara" className="h-4 w-auto object-contain" />Healtara</a></p>
         </div>
       </footer>
 

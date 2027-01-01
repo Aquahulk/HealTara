@@ -234,3 +234,16 @@ Thumbs.db
 # Temporary files
 *.tmp
 *.temp
+
+# HealTara logo binaries — generated at build by
+# apps/web/scripts/generate-logo-assets.mjs (GitHub connector is UTF-8-only)
+apps/web/public/logo.png
+apps/web/public/logo-dark.png
+apps/web/public/logo-white.png
+apps/web/public/logo-192.png
+apps/web/public/logo-512.png
+apps/web/public/apple-touch-icon.png
+apps/web/public/og-logo.png
+apps/web/public/favicon.ico
+apps/web/app/icon.png
+apps/web/app/apple-icon.png

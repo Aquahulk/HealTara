@@ -161,7 +161,7 @@ export default function PatientLoginPage() {
       <div className="w-full max-w-md bg-white rounded-2xl shadow-lg p-6">
         {/* Header */}
         <div className="text-center mb-5">
-          <div className="text-4xl mb-2">🧑‍⚕️</div>
+          {/* Old: <div className="text-4xl mb-2">🧑‍⚕️</div> */}<img src="/logo.svg" alt="HealTara" className="h-14 w-auto mx-auto mb-3 object-contain" />
           <h1 className="text-2xl font-bold text-gray-900">
             {mode === 'login' ? 'Patient Login' : regStep === 'otp' ? 'Verify Phone' : regStep === 'done' ? 'Account Created' : 'Patient Registration'}
           </h1>

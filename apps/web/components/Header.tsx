@@ -12,7 +12,7 @@ export default function Header() {
   const router = useRouter();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
-  const [logoUrl, setLogoUrl] = useState<string>('/logo.svg');
+  const [logoUrl, setLogoUrl] = useState<string>('/logo-dark.svg'); // old logo: '/logo-old.svg'
   const { getNavProps } = useInstantNav();
 
   // Search state — same algorithm as homepage
@@ -28,18 +28,20 @@ export default function Header() {
   const [availability, setAvailability] = useState('');
   const filterRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    apiClient.getHomepageContent?.().then((c: any) => {
-      if (c?.logo) {
-        const raw = c.logo;
-        if (raw.startsWith('data:')) { setLogoUrl(raw); return; }
-        const fullUrl = raw.startsWith('/') ? `https://healtara.onrender.com${raw}` : raw;
-        const img = new window.Image();
-        img.onload = () => setLogoUrl(fullUrl);
-        img.src = fullUrl;
-      }
-    }).catch(() => {});
-  }, []);
+  // Old: admin-uploaded site logo override — disabled so the new brand logo
+  // shows everywhere (re-enable to restore CMS logo control).
+  // useEffect(() => {
+  //   apiClient.getHomepageContent?.().then((c: any) => {
+  // if (c?.logo) {
+  // const raw = c.logo;
+  // if (raw.startsWith('data:')) { setLogoUrl(raw); return; }
+  // const fullUrl = raw.startsWith('/') ? `https://healtara.onrender.com${raw}` : raw;
+  // const img = new window.Image();
+  // img.onload = () => setLogoUrl(fullUrl);
+  // img.src = fullUrl;
+  // }
+  // }).catch(() => {});
+  // }, []);
 
   // Close filter dropdown on outside click
   useEffect(() => {
@@ -135,7 +137,8 @@ export default function Header() {
 
           {/* Logo */}
           <Link href="/" className="flex items-center gap-2 flex-shrink-0" prefetch {...getNavProps("/")}>
-            <img src={logoUrl} alt="Healtara" className="h-9 w-9 md:h-11 md:w-11 shrink-0 rounded-xl object-contain bg-white/10 p-0.5" onError={() => setLogoUrl('/logo.svg')} />
+            {/* Old: <img src={logoUrl} className="h-9 w-9 md:h-11 md:w-11 rounded-xl bg-white/10 p-0.5" /> (square, now /logo-old.svg) */}
+            <img src={logoUrl} alt="HealTara" className="h-8 md:h-10 w-auto shrink-0 object-contain" onError={() => setLogoUrl('/logo-dark.svg')} />
             <span className="text-lg md:text-2xl font-bold text-white hidden sm:block tracking-tight">Healtara</span>
           </Link>
 

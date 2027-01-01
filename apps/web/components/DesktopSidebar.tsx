@@ -176,6 +176,12 @@ function DesktopSidebarInner({ className = "", onCollapseChange }: DesktopSideba
 {isExpanded ? <ChevronLeft className="w-4 h-4 text-white/70 group-hover:text-white transition" /> : <ChevronRight className="w-4 h-4 text-white/70 group-hover:text-white transition" />}
       </button>
 
+      {/* Brand logo (new HT mark; sidebar previously had no logo) */}
+      <a href="/" className="flex items-center justify-center gap-2 px-2 pt-3 pb-1" aria-label="HealTara home">
+        <img src="/logo-dark.svg" alt="HealTara" className="h-8 w-auto object-contain" />
+        {isExpanded && <span className="hidden lg:block text-white font-bold">HealTara</span>}
+      </a>
+
       {/* Nav */}
       <nav className="flex-1 overflow-y-auto py-2 scrollbar-hide">
         <ul className="space-y-0.5 px-2">
