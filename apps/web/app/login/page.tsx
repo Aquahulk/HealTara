@@ -120,11 +120,12 @@ export default function PatientLoginPage() {
     setMessage('');
     setIsLoading(true);
     try {
-      // Verify OTP with Firebase
-      await confirmationResult.confirm(code);
+      // Verify OTP with Firebase; the API re-verifies this ID token
+      // server-side and checks the phone claim before creating the account.
+      const credential = await confirmationResult.confirm(code);
+      const firebaseIdToken = await credential.user.getIdToken();
 
-      // OTP verified — now create the account
-      await register(email, password, 'PATIENT', name.trim(), `+91${phone.replace(/\D/g, '')}`);
+      await register(email, password, 'PATIENT', name.trim(), `+91${phone.replace(/\D/g, '')}`, firebaseIdToken);
       setRegStep('done');
     } catch (err: any) {
       if (err?.code === 'auth/invalid-verification-code') {

@@ -62,6 +62,7 @@ router.post('/', async (req: Request, res: Response) => {
         // Emit slots:updated to refresh availability views
         const dStr = appointmentDate.toISOString().split('T')[0];
         io.to(`doctor:${doctorId}`).emit('slots:updated', { doctorId, date: dStr });
+        io.to(`public-doctor:${doctorId}`).emit('slots:updated', { doctorId, date: dStr });
       }
     } catch (err) {
       console.warn('Real-time broadcast failed in appointment router:', err);
@@ -117,6 +118,7 @@ router.patch('/:id', async (req: Request, res: Response) => {
         io.to(`doctor:${doctorId}`).emit('appointment-updated', { appointment: updatedAppointment });
         io.to(`patient:${patientId}`).emit('appointment-updated', { appointment: updatedAppointment });
         io.to(`doctor:${doctorId}`).emit('slots:updated', { doctorId, date: dStr });
+        io.to(`public-doctor:${doctorId}`).emit('slots:updated', { doctorId, date: dStr });
       }
     } catch (err) {
       console.warn('Real-time broadcast failed in appointment update router:', err);

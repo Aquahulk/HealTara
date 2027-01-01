@@ -417,17 +417,17 @@ class ApiClient {
     });
   }
 
-  async loginWithFirebasePhone(firebaseUid: string, phone: string, name?: string): Promise<LoginResponse> {
+  async loginWithFirebasePhone(firebaseIdToken: string, name?: string): Promise<LoginResponse> {
     return this.request('/api/auth/firebase-phone', {
       method: 'POST',
-      body: JSON.stringify({ firebaseUid, phone, name }),
+      body: JSON.stringify({ firebaseIdToken, name }),
     });
   }
 
-  async register(email: string, password: string, role: string, name?: string, phone?: string): Promise<RegisterResponse> {
+  async register(email: string, password: string, role: string, name?: string, phone?: string, firebaseIdToken?: string): Promise<RegisterResponse> {
     return this.request('/api/register', {
       method: 'POST',
-      body: JSON.stringify({ email, password, role, name, phone }),
+      body: JSON.stringify({ email, password, role, name, phone, firebaseIdToken }),
     });
   }
 

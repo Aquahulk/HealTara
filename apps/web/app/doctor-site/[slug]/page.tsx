@@ -1,7 +1,11 @@
 import React from "react";
-import Script from "next/script";
 import DoctorBookingCTA from "@/components/DoctorBookingCTA";
 import MobileBottomNavigation from "@/components/MobileBottomNavigation";
+import { notFound } from "next/navigation";
+import type { Metadata } from "next";
+import { fetchJson } from "@/lib/server-api";
+
+export const revalidate = 60; // ISR
 
 interface DoctorProfileResponse {
   id: number;
@@ -28,30 +32,33 @@ interface DoctorProfileResponse {
   _count?: { appointments?: number };
 }
 
-async function getDoctorBySlug(slug: string): Promise<DoctorProfileResponse | null> {
-  try {
-    const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-    const res = await fetch(`${base}/api/doctors/slug/${slug}`, { cache: 'no-store' });
-    if (!res.ok) return null;
-    return res.json();
-  } catch { return null; }
+async function getDoctorBySlug(slug: string): Promise<{ data: DoctorProfileResponse | null; status: number }> {
+  const res = await fetchJson<DoctorProfileResponse>(`/api/doctors/slug/${encodeURIComponent(slug)}`);
+  return { data: res.ok ? res.data : null, status: res.status };
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params;
+  const { data } = await getDoctorBySlug(slug);
+  if (!data) return { title: 'Doctor Not Found | HealTara' };
+  const p = data.doctorProfile || {};
+  const name = p.clinicName || 'Doctor';
+  const spec = p.specialization || 'General Physician';
+  const place = [p.city, p.state].filter(Boolean).join(', ');
+  return {
+    title: `${name} — ${spec}${place ? ` in ${place}` : ''} | HealTara`,
+    description: `Book an appointment with ${name} (${spec})${place ? ` in ${place}` : ''} on HealTara.`,
+    openGraph: { title: `${name} | HealTara`, description: spec, type: 'website', siteName: 'HealTara' },
+  };
 }
 
 export default async function DoctorSitePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const data = await getDoctorBySlug(slug);
+  const { data, status } = await getDoctorBySlug(slug);
 
   if (!data) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center">
-          <div className="text-6xl mb-4">👨‍⚕️</div>
-          <h1 className="text-3xl font-bold text-gray-800 mb-2">Doctor Not Found</h1>
-          <p className="text-gray-600 mb-6">We couldn't find a doctor website for "{slug}".</p>
-          <a href="/" className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg">Go Home</a>
-        </div>
-      </div>
-    );
+    if (status === 404 || status === 400) notFound();
+    throw new Error('Doctor service temporarily unavailable');
   }
 
   const emailHandle = (data.email || '').split('@')[0] || 'Doctor';
@@ -66,9 +73,7 @@ export default async function DoctorSitePage({ params }: { params: Promise<{ slu
 
   return (
     <div className="min-h-screen bg-white">
-      <Script id="auth-bridge-doctor" strategy="afterInteractive">{`
-        try{if(typeof window!=='undefined'){var hash=window.location.hash||'';var m=/authToken=([^&]+)/.exec(hash);if(m&&m[1]){var t=decodeURIComponent(m[1]);try{localStorage.setItem('authToken',t)}catch(_){}try{history.replaceState(null,'',window.location.pathname+window.location.search)}catch(_){}try{location.reload()}catch(_){}}if(window.opener){function h(e){try{if(e&&e.data&&e.data.type==='auth-token'&&e.data.token){try{localStorage.setItem('authToken',e.data.token)}catch(_){};window.removeEventListener('message',h);location.reload()}}catch(_){}}window.addEventListener('message',h);window.opener.postMessage({type:'request-auth-token'},'*')}}}catch(_){}
-      `}</Script>
+      {/* No token-in-URL/postMessage handoff; auth uses the domain-scoped login cookie. */}
 
       {/* ── HERO SECTION ── */}
       <header className="relative bg-gradient-to-br from-blue-700 via-indigo-700 to-violet-800 text-white overflow-hidden">

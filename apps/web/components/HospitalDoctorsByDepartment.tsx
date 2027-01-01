@@ -108,8 +108,8 @@ export default function HospitalDoctorsByDepartment({ doctors, hospitalName }: P
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtered.map((link, index) => {
             const doctor = link.doctor;
-            const profile = doctor.doctorProfile;
-            if (!profile) return null;
+            const profile = doctor.doctorProfile || { specialization: 'General' };
+            const bookable = doctor.id > 0;
             const raw = doctor.email.split("@")[0];
             const derivedName = (() => {
               // Try email handle first — strip number IDs and format nicely
@@ -122,7 +122,7 @@ export default function HospitalDoctorsByDepartment({ doctors, hospitalName }: P
               }
               return 'Doctor';
             })();
-            const name = derivedName;
+            const name = (!bookable && profile.clinicName) ? profile.clinicName.replace(/^Dr\.?\s+/i, '') : derivedName;
             return (
               <div key={`${doctor.id}-${index}`} className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 hover:shadow-lg hover:border-blue-200 transition-all">
                 <div className="flex items-center gap-4 mb-4">
@@ -141,13 +141,17 @@ export default function HospitalDoctorsByDepartment({ doctors, hospitalName }: P
                   </div>
                 </div>
                 <div className="flex items-center gap-3 mb-4 text-xs text-gray-600">
-                  <EnhancedRatingDisplay entityType="doctor" entityId={String(doctor.id)} size="sm" />
+                  {bookable && <EnhancedRatingDisplay entityType="doctor" entityId={String(doctor.id)} size="sm" />}
                   {profile.experience && <span>• {profile.experience}yr exp</span>}
                   {profile.consultationFee && <span>• ₹{profile.consultationFee}</span>}
                 </div>
                 {profile.about && <p className="text-gray-500 text-xs mb-4 line-clamp-2">{profile.about}</p>}
-                <DoctorBookingCTA doctorId={doctor.id} clinicName={profile.clinicName || hospitalName || "Clinic"}
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-4 rounded-xl text-sm text-center transition-colors" label="Book Appointment" />
+                {bookable ? (
+                  <DoctorBookingCTA doctorId={doctor.id} clinicName={profile.clinicName || hospitalName || "Clinic"}
+                    className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-4 rounded-xl text-sm text-center transition-colors" label="Book Appointment" />
+                ) : (
+                  <p className="w-full bg-gray-50 text-gray-500 font-medium py-2.5 px-4 rounded-xl text-sm text-center">Contact the hospital to book</p>
+                )}
               </div>
             );
           })}

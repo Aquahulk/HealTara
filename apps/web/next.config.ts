@@ -17,10 +17,23 @@ const nextConfig: NextConfig = {
     ],
   },
   async headers() {
-    return [{ source: "/logo.svg", headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }] },
-            { source: "/about", headers: [{ key: "Cache-Control", value: "public, s-maxage=3600, stale-while-revalidate=86400" }] },
-            { source: "/terms", headers: [{ key: "Cache-Control", value: "public, s-maxage=3600, stale-while-revalidate=86400" }] },
-            { source: "/privacy", headers: [{ key: "Cache-Control", value: "public, s-maxage=3600, stale-while-revalidate=86400" }] }];
+    const security = [
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "X-Frame-Options", value: "SAMEORIGIN" },
+      { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+      { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(self)" },
+      { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
+    ];
+    const cache = (value: string) => [{ key: "Cache-Control", value }];
+    return [
+      { source: "/:path*", headers: security },
+      { source: "/logo.svg", headers: cache("public, max-age=86400, stale-while-revalidate=604800") },
+      { source: "/about", headers: cache("public, s-maxage=3600, stale-while-revalidate=86400") },
+      { source: "/terms", headers: cache("public, s-maxage=3600, stale-while-revalidate=86400") },
+      { source: "/privacy", headers: cache("public, s-maxage=3600, stale-while-revalidate=86400") },
+      { source: "/doctors", headers: cache("public, s-maxage=60, stale-while-revalidate=300") },
+      { source: "/hospitals", headers: cache("public, s-maxage=60, stale-while-revalidate=300") },
+    ];
   },
   async rewrites() {
     // Proxy API routes using env var in production, localhost in dev

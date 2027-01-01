@@ -14,6 +14,7 @@ import { authMiddleware } from '../middleware/authMiddleware';
 import { generateStaffCode } from '../utils/idGenerator';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { getJwtSecret } from '../utils/security';
 
 const router = Router();
 
@@ -72,7 +73,7 @@ router.post('/register', async (req: Request, res: Response) => {
     });
 
     // Generate JWT token
-    const jwtSecret = process.env.JWT_SECRET || 'your-secret-key';
+    const jwtSecret = getJwtSecret();
     const token = jwt.sign(
       { userId: user.id, email: user.email, role: user.role },
       jwtSecret,

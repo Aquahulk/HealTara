@@ -30,7 +30,7 @@ interface AuthContextType {
   user: User | null;                                       // Current authenticated user (null if not logged in)
   loading: boolean;                                        // Loading state while checking authentication
   login: (email: string, password: string, requireAdminRole?: boolean) => Promise<void>; // Function to log in user
-  register: (email: string, password: string, role: string, name?: string, phone?: string) => Promise<void>; // Function to register new user
+  register: (email: string, password: string, role: string, name?: string, phone?: string, firebaseIdToken?: string) => Promise<void>; // Function to register new user
   logout: () => void;                                      // Function to log out user
   updateUserFromToken: () => void;                         // Function to update user from stored token
 }
@@ -144,25 +144,6 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     // ============================================================================
     checkAuthStatus();
 
-    const onMessage = (event: MessageEvent) => {
-      try {
-        const data: any = (event as any).data;
-        if (data && data.type === 'request-auth-token') {
-          const token = apiClient.getStoredToken();
-          if (token && (event.source as WindowProxy | null)) {
-            (event.source as WindowProxy).postMessage({ type: 'auth-token', token }, event.origin);
-          }
-        }
-      } catch {}
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('message', onMessage);
-    }
-    return () => {
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('message', onMessage);
-      }
-    };
   }, []); // Empty dependency array means this runs only once when component mounts
 
   // ============================================================================
@@ -270,12 +251,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   // ============================================================================
   // 📝 REGISTER FUNCTION - Create new user account
   // ============================================================================
-  const register = async (email: string, password: string, role: string, name?: string, phone?: string) => {
+  const register = async (email: string, password: string, role: string, name?: string, phone?: string, firebaseIdToken?: string) => {
     try {
       // ============================================================================
       // 🌐 API CALL - Send registration request to backend server
       // ============================================================================
-      await apiClient.register(email, password, role, name, phone);
+      await apiClient.register(email, password, role, name, phone, firebaseIdToken);
       
       // ============================================================================
       // 🔑 AUTO-LOGIN - Automatically log in user after successful registration

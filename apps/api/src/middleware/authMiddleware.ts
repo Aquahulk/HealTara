@@ -14,6 +14,7 @@
 import { Request, Response, NextFunction } from 'express';   // Express types for middleware
 import jwt from 'jsonwebtoken';                             // JWT library for token verification
 import { prisma } from '../db';              // Shared Prisma client with SSL enforced
+import { getJwtSecret } from '../utils/security';
 
 // Prisma client comes from the shared db singleton
 
@@ -49,7 +50,7 @@ export const authMiddleware = async (req: Request, res: Response, next: NextFunc
     // 🔍 JWT VERIFICATION - Decode and verify the JWT token
     // ============================================================================
     // This will throw an error if the token is invalid, expired, or tampered with
-    const decoded = jwt.verify(token, process.env.JWT_SECRET!) as {
+    const decoded = jwt.verify(token, getJwtSecret()) as {
       userId: number;
       email: string;
       role: string;
@@ -64,7 +65,7 @@ export const authMiddleware = async (req: Request, res: Response, next: NextFunc
     try {
       user = await prisma.user.findUnique({
         where: { id: decoded.userId },
-        select: { id: true, email: true, role: true, doctorCode: true }
+        select: { id: true, email: true, role: true, doctorCode: true, status: true, canLogin: true }
       });
     } catch (dbError: any) {
       // If database is unavailable but token is valid, we allow the request to proceed
@@ -93,10 +94,12 @@ export const authMiddleware = async (req: Request, res: Response, next: NextFunc
       return res.status(401).json({ message: 'User not found' });
     }
     
-    // ============================================================================
-    // 🚫 ACCOUNT STATUS CHECK - Ensure user account is active
-    // ============================================================================
-    // User is active by default (no isActive field in schema)
+    // Suspended / deactivated accounts lose access immediately, even
+    // with a previously issued token. PENDING doctors/hospital admins
+    // may still sign in to complete their profile.
+    if ((user as any).canLogin === false || (user as any).status === 'SUSPENDED') {
+      return res.status(403).json({ message: 'Account is inactive. Please contact support.' });
+    }
     
     // ============================================================================
     // ✅ AUTHENTICATION SUCCESS - Add user data to request object

@@ -29,6 +29,8 @@ import { getQueue, setQueue, setCurrentToken } from './tokenQueueStore';
 import { seedSuggestions, mapQueryToSeedSpecialties } from './suggestionSeeds';
 import { getGeocache, setGeocache } from './geocache';
 import { whatsappHealth, verifyWebhook, verifyWebhookSignature, sendAppointmentConfirmation, sendAppointmentReminder } from './utils/whatsapp';
+import { getJwtSecret, sanitizeJsonResponses, isAllowedOrigin, securityHeaders, rateLimit, clampPage, clampPageSize } from './utils/security';
+import { verifyFirebaseIdToken, phonesMatch } from './utils/firebaseAuth';
 
 // Fast in-memory caches to reduce latency on frequent searches
 const DOCTORS_CACHE_MS = 15 * 60 * 1000; // 15 minutes
@@ -287,38 +289,117 @@ const getDefaultHospitalFeatures = (f: Partial<HospitalFeatures> = {}): Hospital
 
 // Initialize HTTP server and Socket.IO for realtime WebSocket updates
 const server = createServer(app);
-const io = new SocketIOServer(server, { 
-  cors: { 
+const io = new SocketIOServer(server, {
+  cors: {
     origin: (origin, callback) => {
-      // Allow all Vercel URLs for Socket.IO
-      if (!origin || 
-          origin.includes('localhost') || 
-          origin.includes('healtara.com') ||
-          origin.includes('vercel.app') ||
-          origin.includes('onrender.com')) {
-        callback(null, true);
-      } else {
-        callback(new Error('Not allowed by CORS'));
-      }
+      if (isAllowedOrigin(origin)) callback(null, true);
+      else callback(new Error('Not allowed by CORS'));
     },
-    credentials: true
-  } 
+    credentials: true,
+  },
 });
-io.on('connection', (socket) => {
-  socket.on('join-hospital', (hospitalId: any) => {
-    const id = Number(hospitalId);
-    if (Number.isFinite(id) && id > 0) socket.join(`hospital:${id}`);
-  });
-  socket.on('join-doctor', (doctorId: any) => {
-    const id = Number(doctorId);
-    if (Number.isFinite(id) && id > 0) {
-      socket.join(`doctor:${id}`);
-      console.log(`[socket] doctor ${id} joined room doctor:${id}`);
+
+// Realtime rooms: public-* rooms carry only non-personal updates
+// (slot availability, token number, ratings) and may be joined by
+// anyone. Private rooms (doctor:/hospital:/patient:) carry appointment
+// payloads and require a verified JWT plus a relationship to the room.
+const PUBLIC_SOCKET_EVENTS = new Set(['slots:updated', 'slots:period-updated', 'token:updated', 'rating:updated']);
+io.use((socket, next) => {
+  try {
+    const token =
+      (socket.handshake.auth && (socket.handshake.auth as any).token) ||
+      String(socket.handshake.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    if (token) {
+      const decoded: any = jwt.verify(token, getJwtSecret());
+      (socket.data as any).user = { userId: decoded.userId, email: decoded.email, role: decoded.role };
     }
+  } catch (_) {
+    // Invalid/expired token: treat as anonymous (public rooms only).
+  }
+  next();
+});
+
+async function canJoinPrivateRoom(user: any, kind: string, id: number): Promise<boolean> {
+  if (!user || !Number.isFinite(id) || id <= 0) return false;
+  if (user.role === 'ADMIN') return true;
+  try {
+    if (kind === 'patient') return user.role === 'PATIENT' && user.userId === id;
+    if (kind === 'doctor') {
+      if (user.role === 'DOCTOR' && user.userId === id) return true;
+      if (user.role === 'SLOT_ADMIN') {
+        const me: any = await prisma.user.findUnique({ where: { id: user.userId }, select: { managedDoctorProfileId: true } });
+        if (me?.managedDoctorProfileId) {
+          const profile = await prisma.doctorProfile.findUnique({ where: { id: me.managedDoctorProfileId }, select: { userId: true } });
+          if (profile?.userId === id) return true;
+        }
+        const assignment = await prisma.staffAssignment.findFirst({
+          where: { status: 'ACTIVE', doctorId: id, staff: { userId: user.userId } },
+          select: { id: true },
+        }).catch(() => null);
+        return !!assignment;
+      }
+      if (user.role === 'HOSPITAL_ADMIN') {
+        const link = await prisma.hospitalDoctor.findFirst({
+          where: { doctorId: id, hospital: { adminId: user.userId } },
+          select: { id: true },
+        });
+        return !!link;
+      }
+      return false;
+    }
+    if (kind === 'hospital') {
+      if (user.role === 'HOSPITAL_ADMIN') {
+        const hospital = await prisma.hospital.findUnique({ where: { id }, select: { adminId: true } });
+        if (hospital?.adminId === user.userId) return true;
+        const me: any = await prisma.user.findUnique({ where: { id: user.userId }, select: { managedHospitalId: true } });
+        return me?.managedHospitalId === id;
+      }
+      if (user.role === 'DOCTOR') {
+        const link = await prisma.hospitalDoctor.findFirst({ where: { hospitalId: id, doctorId: user.userId }, select: { id: true } });
+        return !!link;
+      }
+      if (user.role === 'SLOT_ADMIN') {
+        const me: any = await prisma.user.findUnique({ where: { id: user.userId }, select: { managedDoctorProfileId: true, managedHospitalId: true } });
+        if (me?.managedHospitalId === id) return true;
+        if (me?.managedDoctorProfileId) {
+          const profile = await prisma.doctorProfile.findUnique({ where: { id: me.managedDoctorProfileId }, select: { userId: true } });
+          if (profile) {
+            const link = await prisma.hospitalDoctor.findFirst({ where: { hospitalId: id, doctorId: profile.userId }, select: { id: true } });
+            if (link) return true;
+          }
+        }
+        const assignment = await prisma.staffAssignment.findFirst({
+          where: { status: 'ACTIVE', hospitalId: id, staff: { userId: user.userId } },
+          select: { id: true },
+        }).catch(() => null);
+        return !!assignment;
+      }
+      return false;
+    }
+  } catch (_) {
+    return false;
+  }
+  return false;
+}
+
+io.on('connection', (socket) => {
+  const user = (socket.data as any).user;
+  socket.on('join-hospital', async (hospitalId: any) => {
+    const id = Number(hospitalId);
+    if (!Number.isFinite(id) || id <= 0) return;
+    socket.join(`public-hospital:${id}`);
+    if (await canJoinPrivateRoom(user, 'hospital', id)) socket.join(`hospital:${id}`);
   });
-  socket.on('join-patient', (patientId: any) => {
+  socket.on('join-doctor', async (doctorId: any) => {
+    const id = Number(doctorId);
+    if (!Number.isFinite(id) || id <= 0) return;
+    socket.join(`public-doctor:${id}`);
+    if (await canJoinPrivateRoom(user, 'doctor', id)) socket.join(`doctor:${id}`);
+  });
+  socket.on('join-patient', async (patientId: any) => {
     const id = Number(patientId);
-    if (Number.isFinite(id) && id > 0) socket.join(`patient:${id}`);
+    if (!Number.isFinite(id) || id <= 0) return;
+    if (await canJoinPrivateRoom(user, 'patient', id)) socket.join(`patient:${id}`);
   });
 });
 
@@ -330,52 +411,34 @@ app.set('io', io);
 // ============================================================================
 const corsOptions = {
   origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
-    // Get allowed origins from environment variable or use defaults
-    const envOrigins = process.env.CORS_ORIGINS?.split(',').map(o => o.trim()).filter(Boolean) || [];
-    const defaultOrigins = [
-      'http://localhost:3000',
-      'http://localhost:3001',
-      'http://localhost:3002',
-      'http://localhost:3003',
-      'https://healtara.com',
-      'https://www.healtara.com',
-      'https://api.healtara.com',
-      'https://healtara.onrender.com'
-    ];
-    const allowedOrigins = [...new Set([...defaultOrigins, ...envOrigins])];
-    
-    if (!origin) {
-      callback(null, true);
-      return;
+    if (isAllowedOrigin(origin)) callback(null, true);
+    else {
+      console.warn(`CORS blocked origin: ${origin}`);
+      callback(new Error('Not allowed by CORS'));
     }
-    // Allow exact matches
-    if (allowedOrigins.includes(origin)) {
-      callback(null, true);
-      return;
-    }
-    // Allow any subdomain of localhost:3000 (e.g. hola.localhost:3000)
-    if (/^https?:\/\/[a-z0-9-]+\.localhost(:\d+)?$/.test(origin)) {
-      callback(null, true);
-      return;
-    }
-    // Allow any subdomain of healtara.com
-    if (/^https?:\/\/[a-z0-9-]+\.healtara\.com$/.test(origin)) {
-      callback(null, true);
-      return;
-    }
-    // Allow Vercel preview and production URLs
-    if (/^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(origin)) {
-      callback(null, true);
-      return;
-    }
-    console.warn(`🚫 CORS blocked origin: ${origin}`);
-    callback(new Error('Not allowed by CORS'));
   },
-  credentials: true
+  credentials: true,
 };
+app.disable('x-powered-by');
+app.set('trust proxy', 1); // Render/Vercel sit behind one proxy hop; needed for rate-limit IPs
+app.use(securityHeaders);
+app.use(sanitizeJsonResponses); // never serialise password hashes
 app.use(cors(corsOptions));                                           // Allow cross-origin requests (frontend ↔ backend)
-app.use(express.json({ limit: '50mb', verify: (req: any, _res, buf) => { req.rawBody = buf; } }));                   // Parse JSON request bodies with increased limit
-app.use(express.urlencoded({ limit: '50mb', extended: true })); // Parse URL-encoded bodies with increased limit
+app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+  if (err && err.message === 'Not allowed by CORS') {
+    return res.status(403).json({ message: 'Origin not allowed' });
+  }
+  return next(err);
+});
+app.use(express.json({ limit: '10mb', verify: (req: any, _res, buf) => { req.rawBody = buf; } }));
+app.use(express.urlencoded({ limit: '10mb', extended: true }));
+// Rate limits (generous; slow credential stuffing / write spam only)
+app.use('/api/login', rateLimit({ windowMs: 15 * 60 * 1000, max: 60, keyPrefix: 'login' }));
+app.use('/api/register', rateLimit({ windowMs: 60 * 60 * 1000, max: 60, keyPrefix: 'register' }));
+app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, max: 60, keyPrefix: 'auth' }));
+app.use('/api/staff/register', rateLimit({ windowMs: 60 * 60 * 1000, max: 60, keyPrefix: 'staff-register' }));
+app.use('/api/comments', rateLimit({ windowMs: 60 * 1000, max: 120, keyPrefix: 'comments' }));
+app.use('/api/analytics', rateLimit({ windowMs: 60 * 1000, max: 300, keyPrefix: 'analytics' }));
 
 // Cache public, non-personal GET listings at browser/CDN edge; everything else no-store.
 const PUBLIC_CACHEABLE: Array<[RegExp, number]> = [
@@ -441,7 +504,13 @@ app.use('/api/staff/assignments', staffAssignmentRoutes);
 
 // Static file serving for uploads (logos, photos)
 const uploadsDir = path.resolve(__dirname, '../uploads');
-app.use('/uploads', express.static(uploadsDir));
+app.use('/uploads', express.static(uploadsDir, {
+  setHeaders: (res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+  },
+}));
 
 // --- SSE: Hospital & Patient appointment events ---
 // Maintain per-hospital and per-patient client sets for real-time updates
@@ -452,6 +521,9 @@ const doctorSseClients = new Map<number, Set<SseClient>>();
 
 function broadcastHospitalEvent(hospitalId: number, event: string, payload: any) {
   const set = hospitalSseClients.get(hospitalId);
+  if (PUBLIC_SOCKET_EVENTS.has(event)) {
+    try { io.to(`public-hospital:${hospitalId}`).emit(event, payload); } catch (_) {}
+  }
   if (!set) {
     try { io.to(`hospital:${hospitalId}`).emit(event, payload); } catch (_) {}
     return;
@@ -496,21 +568,20 @@ function broadcastDoctorEvent(doctorId: number | undefined | null, event: string
       } catch (_) {}
     }
   }
-  try { 
-    console.log(`[broadcast] doctor:${id} <- ${event}`);
-    io.to(`doctor:${id}`).emit(event, payload); 
+  try {
+    io.to(`doctor:${id}`).emit(event, payload);
+    if (PUBLIC_SOCKET_EVENTS.has(event)) io.to(`public-doctor:${id}`).emit(event, payload);
   } catch (_) {}
 }
 
 // Subscribe to hospital appointment events
-app.get('/api/hospitals/:hospitalId/appointments/events', authMiddleware, (req: Request, res: Response) => {
+app.get('/api/hospitals/:hospitalId/appointments/events', authMiddleware, async (req: Request, res: Response) => {
   const hospitalId = Number(req.params.hospitalId);
   const user = req.user!;
   if (!Number.isFinite(hospitalId)) {
     return res.status(400).json({ message: 'Invalid hospitalId' });
   }
-  const allowed = ['ADMIN', 'HOSPITAL_ADMIN', 'SLOT_ADMIN', 'DOCTOR', 'PATIENT'];
-  if (!allowed.includes(user.role)) {
+  if (!(await canJoinPrivateRoom(user, 'hospital', hospitalId))) {
     return res.status(403).json({ message: 'Forbidden' });
   }
   res.setHeader('Content-Type', 'text/event-stream');
@@ -543,13 +614,7 @@ app.get('/api/patients/:patientId/appointments/events', authMiddleware, (req: Re
   if (!Number.isFinite(patientId)) {
     return res.status(400).json({ message: 'Invalid patientId' });
   }
-  // Allow the patient themselves, and admins/managers/doctors
-  const allowed = ['ADMIN', 'HOSPITAL_ADMIN', 'SLOT_ADMIN', 'DOCTOR', 'PATIENT'];
-  if (!allowed.includes(user.role)) {
-    return res.status(403).json({ message: 'Forbidden' });
-  }
-  // Patients can only subscribe to their own stream
-  if (user.role === 'PATIENT' && user.userId !== patientId) {
+  if (user.role !== 'ADMIN' && !(user.role === 'PATIENT' && user.userId === patientId)) {
     return res.status(403).json({ message: 'Forbidden: Patients can only subscribe to their own events' });
   }
   res.setHeader('Content-Type', 'text/event-stream');
@@ -575,19 +640,14 @@ app.get('/api/patients/:patientId/appointments/events', authMiddleware, (req: Re
 });
 
 // Subscribe to doctor appointment events
-app.get('/api/doctors/:doctorId/appointments/events', authMiddleware, (req: Request, res: Response) => {
+app.get('/api/doctors/:doctorId/appointments/events', authMiddleware, async (req: Request, res: Response) => {
   const doctorId = Number(req.params.doctorId);
   const user = req.user!;
   if (!Number.isFinite(doctorId)) {
     return res.status(400).json({ message: 'Invalid doctorId' });
   }
-  const allowed = ['ADMIN', 'HOSPITAL_ADMIN', 'SLOT_ADMIN', 'DOCTOR'];
-  if (!allowed.includes(user.role)) {
+  if (!(await canJoinPrivateRoom(user, 'doctor', doctorId))) {
     return res.status(403).json({ message: 'Forbidden' });
-  }
-  // Doctors can only subscribe to their own stream
-  if (user.role === 'DOCTOR' && user.userId !== doctorId) {
-    return res.status(403).json({ message: 'Forbidden: Doctors can only subscribe to their own events' });
   }
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
@@ -611,26 +671,55 @@ app.get('/api/doctors/:doctorId/appointments/events', authMiddleware, (req: Requ
   });
 });
 
-// Multer storage configuration for file uploads
+// Multer storage configuration for file uploads.
+// Images only, extension derived from the validated type (never from the
+// client filename), random stored name, magic-byte check after upload so
+// a renamed script/SVG cannot be stored and served from /uploads.
+const IMAGE_TYPES: Record<string, { ext: string; magic: (b: Buffer) => boolean }> = {
+  'image/png': { ext: 'png', magic: (b) => b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 },
+  'image/jpeg': { ext: 'jpg', magic: (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  'image/webp': { ext: 'webp', magic: (b) => b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP' },
+  'image/gif': { ext: 'gif', magic: (b) => b.length > 6 && ['GIF87a', 'GIF89a'].includes(b.toString('ascii', 0, 6)) },
+};
 const storage = multer.diskStorage({
   destination: (req: Request, file: any, cb: any) => cb(null, uploadsDir),
-  filename: (req: Request, file: any, cb: any) => cb(null, `${Date.now()}-${file.originalname}`)
-});
-const upload = multer({ 
-  storage,
-  limits: {
-    fileSize: 10 * 1024 * 1024, // 10MB limit
-    fieldSize: 10 * 1024 * 1024, // 10MB limit for form fields
+  filename: (req: Request, file: any, cb: any) => {
+    const ext = IMAGE_TYPES[file.mimetype]?.ext || 'bin';
+    cb(null, `${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${ext}`);
   },
-  fileFilter: (req: Request, file: any, cb: any) => {
-    // Accept only image files
-    if (file.mimetype.startsWith('image/')) {
-      cb(null, true);
-    } else {
-      cb(new Error('Only image files are allowed'));
-    }
-  }
 });
+const upload = multer({
+  storage,
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: (req: Request, file: any, cb: any) => {
+    if (IMAGE_TYPES[file.mimetype]) cb(null, true);
+    else cb(new Error('Only PNG, JPEG, WebP or GIF images are allowed'));
+  },
+});
+function uploadImage(field: string) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    upload.single(field)(req, res, async (err: any) => {
+      if (err) return res.status(400).json({ message: err.message || 'Upload failed' });
+      const file = (req as any).file;
+      if (file) {
+        try {
+          const fs = await import('fs');
+          const head = Buffer.alloc(16);
+          const fd = fs.openSync(file.path, 'r');
+          fs.readSync(fd, head, 0, 16, 0);
+          fs.closeSync(fd);
+          if (!IMAGE_TYPES[file.mimetype]?.magic(head)) {
+            try { fs.unlinkSync(file.path); } catch {}
+            return res.status(400).json({ message: 'File content does not match an allowed image type' });
+          }
+        } catch {
+          return res.status(400).json({ message: 'Upload validation failed' });
+        }
+      }
+      return next();
+    });
+  };
+}
 
 // ============================================================================
 // 👤 USER REGISTRATION ENDPOINT - Creates new user accounts
@@ -653,9 +742,20 @@ app.post('/api/register', async (req: Request, res: Response) => {
     return res.status(400).json({ message: 'Password must be at least 6 characters' });
   }
 
-  // For patients, phone is mandatory
-  if (role === 'PATIENT' && !phone) {
-    return res.status(400).json({ message: 'Phone number is required for patient registration' });
+  // For patients, phone is mandatory and must be proven via a verified
+  // Firebase ID token (OTP). Client-supplied phone alone is not trusted.
+  if (role === 'PATIENT') {
+    if (!phone) {
+      return res.status(400).json({ message: 'Phone number is required for patient registration' });
+    }
+    try {
+      const claims = await verifyFirebaseIdToken(req.body?.firebaseIdToken);
+      if (!claims.phoneNumber || !phonesMatch(claims.phoneNumber, String(phone))) {
+        return res.status(401).json({ message: 'Phone verification failed. Please verify the OTP again.' });
+      }
+    } catch {
+      return res.status(401).json({ message: 'Phone verification failed. Please verify the OTP again.' });
+    }
   }
 
   try {
@@ -677,10 +777,7 @@ app.post('/api/register', async (req: Request, res: Response) => {
     });
   } catch (error: any) {
     console.error('❌ REGISTER ERROR:', error);
-    res.status(500).json({
-      message: 'An error occurred while creating the user',
-      error: error?.message || String(error)
-    });
+    res.status(500).json({ message: 'An error occurred while creating the user' });
   }
 });
 
@@ -715,13 +812,16 @@ app.post('/api/login', async (req: Request, res: Response) => {
     if (!isPasswordValid) {
       return res.status(401).json({ message: 'Invalid credentials' });
     }
+    if ((user as any).canLogin === false || user.status === 'SUSPENDED') {
+      return res.status(403).json({ message: 'Account is inactive. Please contact support.' });
+    }
     
     // ============================================================================
     // 🎫 JWT TOKEN GENERATION - Create secure authentication token
     // ============================================================================
     // JWT contains: user ID, email, role, doctorCode (if doctor), and expiration time
     // This token will be used for all future authenticated requests
-    const jwtSecret = process.env.JWT_SECRET || 'dev-insecure-secret';
+    const jwtSecret = getJwtSecret();
     const token = jwt.sign(
       { userId: user.id, email: user.email, role: user.role, doctorCode: user.doctorCode },
       jwtSecret,
@@ -731,10 +831,7 @@ app.post('/api/login', async (req: Request, res: Response) => {
     res.status(200).json({ message: 'Login successful', token: token });
   } catch (error: any) {
     console.error('❌ LOGIN ERROR:', error);
-    res.status(500).json({ 
-      message: 'An error occurred during login',
-      error: error?.message || String(error)
-    });
+    res.status(500).json({ message: 'An error occurred during login' });
   }
 });
 
@@ -742,18 +839,22 @@ app.post('/api/login', async (req: Request, res: Response) => {
 // 📱 FIREBASE PHONE OTP LOGIN - Patient login via phone number
 // ============================================================================
 app.post('/api/auth/firebase-phone', async (req: Request, res: Response) => {
-  const { firebaseUid, phone, name } = req.body as { firebaseUid: string; phone: string; name?: string };
-
-  if (!firebaseUid || !phone) {
-    return res.status(400).json({ message: 'firebaseUid and phone are required' });
+  // Identity comes only from the verified Firebase ID token. The old
+  // contract trusted client-supplied firebaseUid+phone, letting anyone
+  // log in as any patient by phone number.
+  let claims;
+  try {
+    claims = await verifyFirebaseIdToken(req.body?.firebaseIdToken || req.body?.idToken);
+  } catch {
+    return res.status(401).json({ message: 'Phone verification failed. Please verify the OTP again.' });
   }
+  if (!claims.phoneNumber) {
+    return res.status(401).json({ message: 'Verified token has no phone number.' });
+  }
+  const { name } = req.body as { name?: string };
 
   try {
-    // Normalise phone: keep digits + leading +
-    const normalised = phone.trim();
-
-    // Find existing patient by phone stored in email field (phone@phone.healtara)
-    // or by a dedicated phone field convention
+    const normalised = claims.phoneNumber.trim();
     const phoneEmail = `${normalised.replace(/\D/g, '')}@phone.healtara`;
 
     let user = await prisma.user.findFirst({
@@ -767,9 +868,7 @@ app.post('/api/auth/firebase-phone', async (req: Request, res: Response) => {
     });
 
     if (!user) {
-      // Auto-register new patient
-      const displayName = name?.trim() || `Patient ${normalised.slice(-4)}`;
-      const dummyPassword = await (await import('bcryptjs')).default.hash(firebaseUid, 10);
+      const dummyPassword = await bcrypt.hash(claims.uid, 10);
       user = await prisma.user.create({
         data: {
           email: phoneEmail,
@@ -779,16 +878,20 @@ app.post('/api/auth/firebase-phone', async (req: Request, res: Response) => {
           canLogin: true,
         },
       });
+      if (name?.trim()) {
+        await prisma.patientProfile.create({
+          data: { userId: user.id, name: name.trim().slice(0, 100), phone: normalised },
+        }).catch(() => {});
+      }
     }
 
     if (!user.canLogin || user.status !== 'ACTIVE') {
       return res.status(403).json({ message: 'Account is inactive. Please contact support.' });
     }
 
-    const jwtSecret = process.env.JWT_SECRET || 'your-secret-key';
-    const token = (await import('jsonwebtoken')).default.sign(
+    const token = jwt.sign(
       { userId: user.id, email: user.email, role: user.role },
-      jwtSecret,
+      getJwtSecret(),
       { expiresIn: '7d' }
     );
 
@@ -1419,8 +1522,8 @@ app.post('/api/whatsapp/reminders/run', authMiddleware, async (req: Request, res
 // --- Get All Doctors Endpoint (Public) ---
 app.get('/api/doctors', async (req: Request, res: Response) => {
   try {
-    const page = parseInt(String(req.query.page ?? '1'), 10);
-    const pageSize = parseInt(String(req.query.pageSize ?? '30'), 10);
+    const page = clampPage(req.query.page);
+    const pageSize = clampPageSize(req.query.pageSize, 30, 100);
     const sort = String(req.query.sort ?? 'default');
     const timeSlot = String(req.query.time ?? '');
     const availabilityOnly = req.query.availabilityOnly === 'true';
@@ -3286,8 +3389,8 @@ app.get('/api/admin/appointments', authMiddleware, adminMiddleware, async (req: 
 // --- Admin: List all doctors with status and basic info ---
 app.get('/api/admin/doctors', authMiddleware, adminMiddleware, async (req: Request, res: Response) => {
   try {
-    const page = parseInt(String(req.query.page ?? '1'), 10);
-    const limit = parseInt(String(req.query.limit ?? '10'), 10);
+    const page = clampPage(req.query.page);
+    const limit = clampPageSize(req.query.limit, 10, 100);
     const skip = (page - 1) * limit;
     const search = String(req.query.search ?? '').trim();
 
@@ -4107,7 +4210,7 @@ app.put('/api/admin/hospitals/:hospitalId/profile', authMiddleware, adminMiddlew
 });
 
 // --- Admin: Upload site logo ---
-app.post('/api/admin/upload-logo', authMiddleware, adminMiddleware, upload.single('logo'), async (req: Request, res: Response) => {
+app.post('/api/admin/upload-logo', authMiddleware, adminMiddleware, uploadImage('logo'), async (req: Request, res: Response) => {
   const uploadedFile = (req as any).file;
   if (!uploadedFile) {
     return res.status(400).json({ message: 'Logo file is required' });
@@ -4131,7 +4234,7 @@ app.post('/api/admin/upload-logo', authMiddleware, adminMiddleware, upload.singl
 });
 
 // --- Admin: Upload hospital logo ---
-app.post('/api/admin/hospitals/:hospitalId/logo', authMiddleware, adminMiddleware, upload.single('logo'), async (req: Request, res: Response) => {
+app.post('/api/admin/hospitals/:hospitalId/logo', authMiddleware, adminMiddleware, uploadImage('logo'), async (req: Request, res: Response) => {
   const id = Number(req.params.hospitalId);
   if (!Number.isFinite(id)) {
     return res.status(400).json({ message: 'Invalid hospitalId' });
@@ -4158,7 +4261,7 @@ app.post('/api/admin/hospitals/:hospitalId/logo', authMiddleware, adminMiddlewar
 });
 
 // --- Hospital Admin: Upload hospital logo ---
-app.post('/api/hospitals/:hospitalId/logo', authMiddleware, upload.single('logo'), async (req: Request, res: Response) => {
+app.post('/api/hospitals/:hospitalId/logo', authMiddleware, uploadImage('logo'), async (req: Request, res: Response) => {
   const id = Number(req.params.hospitalId);
   if (!Number.isFinite(id)) {
     return res.status(400).json({ message: 'Invalid hospitalId' });
@@ -4194,7 +4297,7 @@ app.post('/api/hospitals/:hospitalId/logo', authMiddleware, upload.single('logo'
 });
 
 // --- Admin: Upload doctor photo ---
-app.post('/api/admin/doctors/:doctorId/photo', authMiddleware, adminMiddleware, upload.single('photo'), async (req: Request, res: Response) => {
+app.post('/api/admin/doctors/:doctorId/photo', authMiddleware, adminMiddleware, uploadImage('photo'), async (req: Request, res: Response) => {
   const doctorId = Number(req.params.doctorId);
   if (!Number.isFinite(doctorId)) {
     return res.status(400).json({ message: 'Invalid doctorId' });
@@ -5274,22 +5377,17 @@ app.post('/api/doctor/slot-admin', authMiddleware, async (req: Request, res: Res
 
     // Find existing slot admin for this doctor
     const existing = await prisma.user.findFirst({ where: { managedDoctorProfileId: profile.id, role: 'SLOT_ADMIN' } });
+    // Never repurpose an existing account: turning a patient/doctor/admin
+    // account into a slot admin (with a password chosen here) is account
+    // takeover. The email must be unused or belong to this slot admin.
+    const byEmail = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+    if (byEmail && byEmail.id !== existing?.id) {
+      return res.status(409).json({ message: 'An account with this email already exists. Use a different email for the slot admin.' });
+    }
     if (existing) {
-      // Update existing admin credentials
       const updated = await prisma.user.update({
         where: { id: existing.id },
         data: { email, password: hashed, role: 'SLOT_ADMIN', canLogin: true },
-        select: { email: true }
-      });
-      return res.status(200).json({ slotAdmin: { email: updated.email } });
-    }
-
-    // If an account with the target email exists, repurpose as slot admin
-    const byEmail = await prisma.user.findUnique({ where: { email } });
-    if (byEmail) {
-      const updated = await prisma.user.update({
-        where: { id: byEmail.id },
-        data: { password: hashed, role: 'SLOT_ADMIN', managedDoctorProfileId: profile.id, canLogin: true },
         select: { email: true }
       });
       return res.status(200).json({ slotAdmin: { email: updated.email } });
@@ -5362,13 +5460,12 @@ app.post('/api/hospitals/slot-admin', authMiddleware, async (req: Request, res: 
     if (!profile) return res.status(404).json({ message: 'Doctor profile not found' });
     const hashed = await bcrypt.hash(password, 10);
     const existing = await prisma.user.findFirst({ where: { managedDoctorProfileId: profile.id, role: 'SLOT_ADMIN' } });
+    const byEmail = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+    if (byEmail && byEmail.id !== existing?.id) {
+      return res.status(409).json({ message: 'An account with this email already exists. Use a different email for the slot admin.' });
+    }
     if (existing) {
       const updated = await prisma.user.update({ where: { id: existing.id }, data: { email, password: hashed, role: 'SLOT_ADMIN', canLogin: true }, select: { email: true } });
-      return res.status(200).json({ slotAdmin: { email: updated.email } });
-    }
-    const byEmail = await prisma.user.findUnique({ where: { email } });
-    if (byEmail) {
-      const updated = await prisma.user.update({ where: { id: byEmail.id }, data: { password: hashed, role: 'SLOT_ADMIN', managedDoctorProfileId: profile.id, canLogin: true }, select: { email: true } });
       return res.status(200).json({ slotAdmin: { email: updated.email } });
     }
     const created = await prisma.user.create({ data: { email, password: hashed, role: 'SLOT_ADMIN', managedDoctorProfileId: profile.id, canLogin: true }, select: { email: true } });
@@ -5596,10 +5693,10 @@ app.patch('/api/hospitals/:hospitalId/subdomain', authMiddleware, async (req: Re
 // --- Hospital Endpoints (Public) ---
 app.get('/api/hospitals', async (req: Request, res: Response) => {
   try {
-    const page = parseInt(String(req.query.page ?? '1'), 10);
+    const page = clampPage(req.query.page);
     const limitParam = String(req.query.limit ?? '100');
     const allHospitals = await getHospitalCandidates(prisma);
-    const limit = limitParam.toLowerCase() === 'all' ? allHospitals.length : parseInt(limitParam, 10);
+    const limit = limitParam.toLowerCase() === 'all' ? allHospitals.length : clampPageSize(limitParam, 100, 500);
     const skip = (page - 1) * limit;
     const city = String(req.query.city ?? '').trim().toLowerCase();
     const state = String(req.query.state ?? '').trim().toLowerCase();

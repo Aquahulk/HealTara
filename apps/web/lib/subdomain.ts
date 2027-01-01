@@ -32,31 +32,13 @@ function getPrimaryDomain(): string {
   return "lvh.me";
 }
 
-function getAuthTokenForNav(): string | null {
-  try {
-    if (typeof document !== 'undefined') {
-      const cookies = document.cookie ? document.cookie.split('; ') : [];
-      for (const c of cookies) {
-        const [k, ...v] = c.split('=');
-        if (k === 'authToken') return decodeURIComponent(v.join('='));
-      }
-    }
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const ls = window.localStorage.getItem('authToken');
-      if (ls) return ls;
-    }
-  } catch {}
-  return null;
-}
-
 function buildUrl(subdomain: string): string {
   const protocol = typeof window !== "undefined" ? window.location.protocol : "http:";
   const port = typeof window !== "undefined" && window.location.port ? `:${window.location.port}` : "";
   const root = getPrimaryDomain();
-  const base = `${protocol}//${subdomain}.${root}${port}/`;
-  const token = getAuthTokenForNav();
-  if (token) return `${base}#authToken=${encodeURIComponent(token)}`;
-  return base;
+  // Auth is carried by the domain-scoped cookie set at login.
+  // Tokens must never travel in URLs (history, logs, referrers, sharing).
+  return `${protocol}//${subdomain}.${root}${port}/`;
 }
 
 export function hospitalMicrositeUrl(nameOrSlug: string): string {
@@ -82,9 +64,7 @@ export function customSubdomainUrl(sub: string): string {
   if (s.includes('.')) {
     const protocol = typeof window !== "undefined" ? window.location.protocol : "http:";
     const port = typeof window !== "undefined" && window.location.port ? `:${window.location.port}` : "";
-    const base = `${protocol}//${s}${port}/`;
-    const token = getAuthTokenForNav();
-    return token ? `${base}#authToken=${encodeURIComponent(token)}` : base;
+    return `${protocol}//${s}${port}/`;
   }
   // Otherwise treat as subdomain label
   return buildUrl(s);

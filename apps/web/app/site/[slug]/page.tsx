@@ -16,8 +16,13 @@ import HospitalDoctorsByDepartment from "@/components/HospitalDoctorsByDepartmen
 import EmergencyBookingForm from "@/components/EmergencyBookingForm";
 import HospitalDepartments from "@/components/HospitalDepartments";
 import MobileBottomNavigation from '@/components/MobileBottomNavigation';
-import Script from 'next/script';
 import { CommentsSection } from '@/components/CommentsSection';
+import { notFound } from 'next/navigation';
+import type { Metadata } from 'next';
+import { fetchJson } from '@/lib/server-api';
+import { mergeHospitalDoctors } from '@/lib/hospital-doctors';
+
+export const revalidate = 60; // ISR: public microsite, refreshed every minute
 
 interface HospitalProfileGeneral {
   legalName?: string;
@@ -128,52 +133,34 @@ interface HospitalDetailsResponse {
 // ============================================================================
 // 🌐 DATA FETCHING - Functions to get hospital data from API
 // ============================================================================
-async function getHospitalProfileBySlug(slug: string): Promise<HospitalProfileResponse | null> {
-  try {
-    const apiHost = process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_API_BASE_URL || (typeof window !== 'undefined' ? window.location.origin : '');
-    // First try to get hospital by slug, if that doesn't work, try by ID
-    const res = await fetch(`${apiHost}/api/hospitals/slug/${slug}/profile`, {
-      cache: 'no-store',
-    });
-    if (!res.ok) {
-      // Fallback: try to get by slug as ID
-      const resById = await fetch(`${apiHost}/api/hospitals/${slug}/profile`, {
-        cache: 'no-store',
-      });
-      if (!resById.ok) {
-        return null;
-      }
-      return resById.json();
-    }
-    return res.json();
-  } catch (error) {
-    console.error('Failed to fetch hospital profile by slug:', error);
-    return null;
+async function getHospitalDetailsBySlug(slug: string): Promise<{ details: HospitalDetailsResponse | null; status: number }> {
+  const bySlug = await fetchJson<HospitalDetailsResponse>(`/api/hospitals/slug/${encodeURIComponent(slug)}`);
+  if (bySlug.ok) return { details: bySlug.data, status: 200 };
+  if (/^\d+$/.test(slug)) {
+    const byId = await fetchJson<HospitalDetailsResponse>(`/api/hospitals/${slug}`);
+    if (byId.ok) return { details: byId.data, status: 200 };
+    return { details: null, status: byId.status };
   }
+  return { details: null, status: bySlug.status };
 }
 
-async function getHospitalDetailsBySlug(slug: string): Promise<HospitalDetailsResponse | null> {
-  try {
-    const apiHost = process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_API_BASE_URL || (typeof window !== 'undefined' ? window.location.origin : '');
-    // First try to get hospital by slug, if that doesn't work, try by ID
-    const res = await fetch(`${apiHost}/api/hospitals/slug/${slug}`, {
-      cache: 'no-store',
-    });
-    if (!res.ok) {
-      // Fallback: try to get by slug as ID
-      const resById = await fetch(`${apiHost}/api/hospitals/${slug}`, {
-        cache: 'no-store',
-      });
-      if (!resById.ok) {
-      return null;
-      }
-      return resById.json();
-    }
-    return res.json();
-  } catch (error) {
-    console.error('Failed to fetch hospital details by slug:', error);
-    return null;
-  }
+async function getHospitalDoctors(hospitalId: number): Promise<HospitalDoctorLink[]> {
+  const res = await fetchJson<{ doctors: HospitalDoctorLink[] }>(`/api/hospitals/${hospitalId}/doctors`);
+  return res.ok && Array.isArray(res.data.doctors) ? res.data.doctors : [];
+}
+
+export async function generateMetadata({ params }: { params: Promise<Record<string, string>> }): Promise<Metadata> {
+  const slug = (await params)['slug'];
+  const { details } = await getHospitalDetailsBySlug(slug);
+  if (!details) return { title: 'Hospital Not Found | HealTara' };
+  const profile: any = (details as any).profile || {};
+  const name = profile.general?.brandName || profile.general?.legalName || details.name || 'Hospital';
+  const tagline = profile.general?.tagline || 'Quality Care, Compassionate Service';
+  return {
+    title: `${name} | HealTara`,
+    description: `${name} — ${tagline}. View doctors, departments and book an appointment online on HealTara.`,
+    openGraph: { title: `${name} | HealTara`, description: tagline, type: 'website', siteName: 'HealTara' },
+  };
 }
 
 // ============================================================================
@@ -183,27 +170,16 @@ export default async function HospitalSitePage({ params }: { params: Promise<{ s
   const { slug } = await params;
   
   // Combine fetching into a single optimized request
-  const details = await getHospitalDetailsBySlug(slug);
+  const { details, status } = await getHospitalDetailsBySlug(slug);
 
   // ============================================================================
   // 🚫 NOT FOUND STATE - Show error if hospital doesn't exist
   // ============================================================================
   if (!details) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 flex items-center justify-center">
-        <div className="text-center">
-          <div className="text-6xl mb-4">🏥</div>
-          <h1 className="text-4xl font-bold text-gray-800 mb-4">Hospital Not Found</h1>
-          <p className="text-gray-600 mb-6">The requested hospital could not be found.</p>
-          <a 
-            href="/" 
-            className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-lg transition-all duration-200"
-          >
-            Return to Homepage
-          </a>
-        </div>
-      </div>
-    );
+    // Proper HTTP 404 for unknown hospitals (was a soft-404 with 200).
+    // Upstream failures throw so they are not cached/indexed as missing.
+    if (status === 404 || status === 400) notFound();
+    throw new Error('Hospital service temporarily unavailable');
   }
 
   const profile = (details as any).profile || {};
@@ -216,8 +192,12 @@ export default async function HospitalSitePage({ params }: { params: Promise<{ s
   const social = general.social || {};
   let departments = (profile.departments && profile.departments.length > 0) ? profile.departments : (details.departments || []);
   const about = profile.about || {};
-  const doctorsToShow = details.doctors || [];
   const profileDoctors = Array.isArray(profile.doctors) ? profile.doctors : [];
+  const doctorsToShow = mergeHospitalDoctors(
+    await getHospitalDoctors(details.id),
+    (details as any).doctors,
+    profileDoctors,
+  );
   try {
     const present = new Set<string>((departments || []).map((d: any) => String(d?.name || '').trim().toLowerCase()).filter(Boolean));
     const extra: any[] = [];
@@ -237,38 +217,7 @@ export default async function HospitalSitePage({ params }: { params: Promise<{ s
   // ============================================================================
   return (
     <div className="min-h-screen bg-white">
-      <Script id="auth-bridge-site" strategy="afterInteractive">
-        {`
-        try {
-          if (typeof window !== 'undefined') {
-            // 1) Hash-based token handoff (same-window navigation)
-            var hash = window.location.hash || '';
-            var m = /authToken=([^&]+)/.exec(hash);
-            if (m && m[1]) {
-              var t = decodeURIComponent(m[1]);
-              try { localStorage.setItem('authToken', t); } catch(_) {}
-              try {
-                var d=(function(){var env=(window.process&&window.process.env&&window.process.env.NEXT_PUBLIC_PRIMARY_DOMAIN)||''; if(env){return env.startsWith('.')?env:'.'+env;} var h=window.location.hostname.toLowerCase(); if(h==='localhost'||h==='127.0.0.1') return null; var p=h.split('.'); if(p.length>=2){return '.'+p.slice(p.length-2).join('.');} return null;})();
-                var attrs=['authToken='+encodeURIComponent(t),'Path=/','Max-Age='+(60*60*24*7)]; if(d){attrs.push('Domain='+d,'Secure');} attrs.push('SameSite=Lax'); document.cookie=attrs.join('; ');
-              } catch(_) {}
-              try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch(_) {}
-              try { location.reload(); } catch(_) {}
-            }
-
-            // 2) PostMessage-based token handoff (new window/tab)
-            if (window.opener) {
-              var has = document.cookie && document.cookie.indexOf('authToken=') !== -1;
-              if (!has) {
-                function h(e){try{if(e&&e.data&&e.data.type==='auth-token'&&e.data.token){try{localStorage.setItem('authToken', e.data.token);}catch(_){};try{var d=(function(){var env=(window.process&&window.process.env&&window.process.env.NEXT_PUBLIC_PRIMARY_DOMAIN)||''; if(env){return env.startsWith('.')?env:'.'+env;} var h=window.location.hostname.toLowerCase(); if(h==='localhost'||h==='127.0.0.1') return null; var p=h.split('.'); if(p.length>=2){return '.'+p.slice(p.length-2).join('.');} return null;})(); var attrs=['authToken='+encodeURIComponent(e.data.token),'Path=/','Max-Age='+(60*60*24*7)]; if(d){attrs.push('Domain='+d,'Secure');} attrs.push('SameSite=Lax'); document.cookie=attrs.join('; ');}catch(_){}; window.removeEventListener('message', h); location.reload();}}
-                catch(_){} }
-                window.addEventListener('message', h);
-                window.opener.postMessage({ type: 'request-auth-token' }, '*');
-              }
-            }
-          }
-        } catch(_) {}
-        `}
-      </Script>
+      {/* Auth travels via the domain-scoped cookie set at login; tokens are never put in URLs or postMessage. */}
       {/* ============================================================================
           🎨 PREMIUM HERO SECTION - Modern hospital header with advanced animations
           ============================================================================ */}
@@ -803,7 +752,7 @@ export default async function HospitalSitePage({ params }: { params: Promise<{ s
                   <p className="text-gray-700 text-xs md:text-sm mb-3">
                     Need urgent care? Submit an emergency booking and we'll prioritize your case.
                   </p>
-                  <EmergencyBookingForm doctors={doctorsToShow.map((link) => ({ id: link.doctor.id, email: link.doctor.email }))} />
+                  <EmergencyBookingForm doctors={doctorsToShow.filter((link) => link.doctor.id > 0).map((link) => ({ id: link.doctor.id, email: link.doctor.email }))} />
                 </div>
               </div>
               <div className="lg:col-span-1">

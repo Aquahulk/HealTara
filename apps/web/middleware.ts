@@ -31,7 +31,7 @@ export async function middleware(req: NextRequest) {
       const apiHost = process.env.NEXT_PUBLIC_API_URL || req.nextUrl.origin;
       
       // PRIORITY 1: Explicit hospital subdomain mapping (entered by user)
-      const sresp = await fetch(`${apiHost}/api/hospitals/subdomain/${sub}`, { cache: 'no-store' });
+      const sresp = await fetch(`${apiHost}/api/hospitals/subdomain/${sub}`, { cache: 'no-store', signal: AbortSignal.timeout(4000) });
       if (sresp.ok) {
         const data = await sresp.json();
         const target = `/hospital-site/${data.id}${url.pathname}`;
@@ -43,7 +43,7 @@ export async function middleware(req: NextRequest) {
       }
       
       // PRIORITY 2: Explicit doctor slug lookup
-      const dresp = await fetch(`${apiHost}/api/doctors/slug/${sub}`, { cache: 'no-store' });
+      const dresp = await fetch(`${apiHost}/api/doctors/slug/${sub}`, { cache: 'no-store', signal: AbortSignal.timeout(4000) });
       if (dresp.ok) {
         const target2 = `/doctor-site/${sub}${url.pathname}`;
         console.log(`Rewriting doctor subdomain: "${sub}" -> "${target2}"`);

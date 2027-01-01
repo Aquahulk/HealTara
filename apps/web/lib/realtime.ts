@@ -1,5 +1,5 @@
 import { io, Socket } from 'socket.io-client';
-import { API_BASE_URL } from './api';
+import { API_BASE_URL, apiClient } from './api';
 
 let socket: Socket | null = null;
 let connecting = false;
@@ -13,6 +13,7 @@ export function getSocket(): Socket {
   const url = API_BASE_URL;
   
   socket = io(url, {
+    auth: { token: apiClient.getStoredToken() || undefined },
     transports: ['websocket'],
     autoConnect: true,
     reconnection: true,
