@@ -4,7 +4,6 @@ export async function middleware(req: NextRequest) {
   const url = req.nextUrl;
   // Use parsed hostname which excludes port (e.g. "localhost" or "doctor.example.com")
   const hostname = req.headers.get('host')?.split(':')[0] || req.nextUrl.hostname;
-  console.log(`🔍 Middleware called with hostname: ${hostname}, original host: ${req.headers.get('host')}`);
 
   // Only perform subdomain rewrites for non-localhost domains
   const isLocalhost = hostname === 'localhost';
@@ -79,5 +78,5 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!api|_next/static|_next/image|favicon.ico).*)'],
+  matcher: ['/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|css|js|map|txt|xml|webmanifest)$).*)'],
 };

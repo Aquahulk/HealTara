@@ -138,7 +138,7 @@ export default function Header() {
           {/* Logo */}
           <Link href="/" className="flex items-center gap-2 flex-shrink-0" prefetch {...getNavProps("/")}>
             {/* Old: <img src={logoUrl} className="h-9 w-9 md:h-11 md:w-11 rounded-xl bg-white/10 p-0.5" /> (square, now /logo-old.svg) */}
-            <img src={logoUrl} alt="HealTara" className="h-8 md:h-10 w-auto shrink-0 object-contain" onError={() => setLogoUrl('/logo-dark.svg')} />
+            <img src={logoUrl} alt="HealTara" width={59} height={40} decoding="async" fetchPriority="high" className="h-8 md:h-10 w-auto shrink-0 object-contain" onError={() => setLogoUrl('/logo-dark.svg')} />
             <span className="text-lg md:text-2xl font-bold text-white hidden sm:block tracking-tight">Healtara</span>
           </Link>
 
@@ -169,7 +169,7 @@ export default function Header() {
                 style={{ background: 'rgba(255,255,255,0.12)', WebkitTextFillColor: 'white' }}
               />
               {query && (
-                <button type="button" onClick={() => { setQuery(''); setSuggestions([]); setShowSuggestions(false); inputRef.current?.focus(); }}
+                <button type="button" aria-label="Clear search" onClick={() => { setQuery(''); setSuggestions([]); setShowSuggestions(false); inputRef.current?.focus(); }}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2">
                   <X className="w-3.5 h-3.5 text-white/60 hover:text-white transition-colors" />
                 </button>
@@ -274,7 +274,7 @@ export default function Header() {
 
           {/* Right actions */}
           <div className="flex items-center gap-1.5 md:gap-3 flex-shrink-0 ml-auto md:ml-0">
-            <button className="md:hidden p-2 rounded-lg hover:bg-white/10" onClick={() => router.push('/doctors')}>
+            <button aria-label="Search doctors" className="md:hidden p-2 rounded-lg hover:bg-white/10" onClick={() => router.push('/doctors')}>
               <Search className="w-5 h-5 text-white" />
             </button>
 
@@ -312,7 +312,7 @@ export default function Header() {
               </div>
             )}
 
-            <button onClick={() => setIsMenuOpen(!isMenuOpen)} className="md:hidden p-2 rounded-lg hover:bg-white/10">
+            <button aria-label={isMenuOpen ? "Close menu" : "Open menu"} aria-expanded={isMenuOpen} onClick={() => setIsMenuOpen(!isMenuOpen)} className="md:hidden p-2 rounded-lg hover:bg-white/10">
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 {isMenuOpen ? <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /> : <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />}
               </svg>
@@ -327,7 +327,7 @@ export default function Header() {
               <input type="text" value={query} onChange={e => handleQueryChange(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') handleSearch(); }}
                 placeholder="Search doctors…"
-                className="flex-1 px-3 py-2 bg-white/15 border border-white/20 rounded-lg text-white placeholder-white/50 text-sm outline-none" />
+                className="flex-1 min-w-0 px-3 py-2 bg-white/15 border border-white/20 rounded-lg text-white placeholder-white/50 text-base outline-none" />
               <button type="button" onClick={handleSearch} className="px-4 py-2 bg-emerald-500 rounded-lg text-sm font-semibold">Go</button>
             </div>
             {user ? (

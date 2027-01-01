@@ -132,7 +132,7 @@ export default function MobileHeader({
           {/* Logo - Center */}
           {showLogo && (
             <Link href="/" className="flex items-center space-x-2">
-              {/* Old: <div className="text-xl">🏥</div> */}<img src="/logo-dark.svg" alt="HealTara" className="h-8 w-auto object-contain" />
+              {/* Old: <div className="text-xl">🏥</div> */}<img src="/logo-dark.svg" alt="HealTara" width={47} height={32} decoding="async" className="h-8 w-auto object-contain" />
               <span className="text-lg font-bold text-white">Healtara</span>
             </Link>
           )}

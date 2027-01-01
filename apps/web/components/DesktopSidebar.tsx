@@ -178,7 +178,7 @@ function DesktopSidebarInner({ className = "", onCollapseChange }: DesktopSideba
 
       {/* Brand logo (new HT mark; sidebar previously had no logo) */}
       <a href="/" className="flex items-center justify-center gap-2 px-2 pt-3 pb-1" aria-label="HealTara home">
-        <img src="/logo-dark.svg" alt="HealTara" className="h-8 w-auto object-contain" />
+        <img src="/logo-dark.svg" alt="HealTara" width={47} height={32} decoding="async" className="h-8 w-auto object-contain" />
         {isExpanded && <span className="hidden lg:block text-white font-bold">HealTara</span>}
       </a>
 

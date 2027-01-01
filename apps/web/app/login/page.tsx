@@ -161,7 +161,7 @@ export default function PatientLoginPage() {
       <div className="w-full max-w-md bg-white rounded-2xl shadow-lg p-6">
         {/* Header */}
         <div className="text-center mb-5">
-          {/* Old: <div className="text-4xl mb-2">🧑‍⚕️</div> */}<img src="/logo.svg" alt="HealTara" className="h-14 w-auto mx-auto mb-3 object-contain" />
+          {/* Old: <div className="text-4xl mb-2">🧑‍⚕️</div> */}<img src="/logo.svg" alt="HealTara" width={107} height={70} decoding="async" className="h-14 w-auto mx-auto mb-3 object-contain" />
           <h1 className="text-2xl font-bold text-gray-900">
             {mode === 'login' ? 'Patient Login' : regStep === 'otp' ? 'Verify Phone' : regStep === 'done' ? 'Account Created' : 'Patient Registration'}
           </h1>
@@ -199,14 +199,14 @@ export default function PatientLoginPage() {
           <form onSubmit={handleLogin} className="space-y-3">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
-              <input type="email" value={email} onChange={e => setEmail(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              <input type="email" name="email" autoComplete="username" inputMode="email" autoCapitalize="none" spellCheck={false} value={email} onChange={e => setEmail(e.target.value)}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 placeholder="you@example.com" required />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
-              <input type="password" value={password} onChange={e => setPassword(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              <input type="password" name="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 placeholder="••••••••" required />
             </div>
             {message && <p className={`text-sm ${msgType === 'error' ? 'text-red-600' : 'text-green-600'}`}>{message}</p>}
@@ -222,37 +222,37 @@ export default function PatientLoginPage() {
           <div className="space-y-3">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Full Name</label>
-              <input type="text" value={name} onChange={e => setName(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              <input type="text" name="name" autoComplete="name" value={name} onChange={e => setName(e.target.value)}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 placeholder="Jane Doe" />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
-              <input type="email" value={email} onChange={e => setEmail(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              <input type="email" name="email" autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false} value={email} onChange={e => setEmail(e.target.value)}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 placeholder="you@example.com" />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Phone Number <span className="text-red-500">*</span></label>
               <div className="flex gap-2">
                 <span className="flex items-center px-3 py-2.5 bg-gray-100 border border-gray-300 rounded-lg text-sm text-gray-600 font-medium whitespace-nowrap">+91</span>
-                <input type="tel" value={phone}
+                <input type="tel" name="phone" autoComplete="tel-national" inputMode="numeric" value={phone}
                   onChange={e => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                  className="flex-1 border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="flex-1 border border-gray-300 rounded-lg px-3 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   placeholder="9876543210" maxLength={10} />
               </div>
               <p className="text-xs text-gray-400 mt-1">OTP will be sent to verify this number</p>
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
-              <input type="password" value={password} onChange={e => setPassword(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              <input type="password" name="new-password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 placeholder="Min. 8 characters" />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Confirm Password</label>
-              <input type="password" value={confirm} onChange={e => setConfirm(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              <input type="password" name="confirm-password" autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 placeholder="••••••••" />
             </div>
             {message && <p className={`text-sm ${msgType === 'error' ? 'text-red-600' : 'text-green-600'}`}>{message}</p>}
@@ -274,6 +274,8 @@ export default function PatientLoginPage() {
                   ref={el => { otpRefs.current[i] = el; }}
                   type="text"
                   inputMode="numeric"
+                  autoComplete={i === 0 ? "one-time-code" : "off"}
+                  aria-label={`OTP digit ${i + 1}`}
                   maxLength={1}
                   value={digit}
                   onChange={e => handleOtpChange(i, e.target.value)}

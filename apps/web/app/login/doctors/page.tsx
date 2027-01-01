@@ -48,7 +48,7 @@ function DoctorHospitalAuthPage() {
       <div className="flex items-center justify-center px-4 py-8 md:ml-[var(--sidebar-width,14rem)] min-h-[calc(100vh-64px)]">
       <div className="w-full max-w-md bg-white rounded-xl shadow-lg p-6">
         <div className="text-center mb-6">
-          {/* Old: <div className="text-4xl mb-2">👨‍⚕️</div> */}<img src="/logo.svg" alt="HealTara" className="h-14 w-auto mx-auto mb-3 object-contain" />
+          {/* Old: <div className="text-4xl mb-2">👨‍⚕️</div> */}<img src="/logo.svg" alt="HealTara" width={107} height={70} decoding="async" className="h-14 w-auto mx-auto mb-3 object-contain" />
           <h1 className="text-2xl font-bold text-gray-900">
             {role === 'doctor'
               ? (mode === 'login' ? 'Doctor Login' : 'Doctor Registration')
@@ -101,10 +101,10 @@ function DoctorHospitalAuthPage() {
             <div>
               <label className="block text-sm font-medium text-gray-700">Full Name</label>
               <input
-                type="text"
+                type="text" name="name" autoComplete="name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="mt-1 w-full border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="mt-1 w-full border rounded-md px-3 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 placeholder={role === 'doctor' ? 'Dr. Jane Doe' : 'Hospital Administrator Name'}
               />
             </div>
@@ -112,10 +112,10 @@ function DoctorHospitalAuthPage() {
           <div>
             <label className="block text-sm font-medium text-gray-700">Email</label>
             <input
-              type="text" inputMode="email" autoComplete="username"
+              type="email" name="email" inputMode="email" autoComplete="username" autoCapitalize="none" spellCheck={false}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="mt-1 w-full border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="mt-1 w-full border rounded-md px-3 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               placeholder={role === 'doctor' ? 'doctor@example.com' : 'admin@hospital.com'}
               required
             />
@@ -123,10 +123,10 @@ function DoctorHospitalAuthPage() {
           <div>
             <label className="block text-sm font-medium text-gray-700">Password</label>
             <input
-              type="password"
+              type="password" name="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="mt-1 w-full border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="mt-1 w-full border rounded-md px-3 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               placeholder="••••••••"
               required
             />
@@ -135,10 +135,10 @@ function DoctorHospitalAuthPage() {
             <div>
               <label className="block text-sm font-medium text-gray-700">Confirm Password</label>
               <input
-                type="password"
+                type="password" name="confirm-password" autoComplete="new-password"
                 value={confirm}
                 onChange={(e) => setConfirm(e.target.value)}
-                className="mt-1 w-full border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="mt-1 w-full border rounded-md px-3 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 placeholder="••••••••"
                 required
               />
