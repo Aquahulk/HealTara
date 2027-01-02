@@ -482,3 +482,23 @@ textarea::placeholder {
 .animation-delay-4000 {
   animation-delay: 4s;
 }
+
+/* Leaflet containment (2027-01-02): Leaflet panes/controls use z-index
+   400-1000. Without its own stacking context they escape the map box and
+   float over the header (z-50), detail panel (z-50) and booking modal
+   (z-50) — seen on mobile over the hospital panel. Isolating the map
+   container keeps every pane, popup and control inside the map, below
+   all app chrome, while internal Leaflet layering still works. */
+.leaflet-container.leaflet-container {
+  position: relative;
+  z-index: 0 !important;
+  isolation: isolate;
+  overflow: hidden;
+}
+.leaflet-container .leaflet-pane,
+.leaflet-container .leaflet-control-container,
+.leaflet-container .leaflet-top,
+.leaflet-container .leaflet-bottom {
+  /* Layering stays scoped inside the isolated container above. */
+  isolation: isolate;
+}

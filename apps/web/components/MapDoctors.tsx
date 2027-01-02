@@ -303,7 +303,7 @@ const MapDoctors = forwardRef<MapDoctorsHandle, {
     <div
       ref={containerRef}
       style={{ height, width: '100%', minHeight: height }}
-      className="rounded-xl overflow-hidden bg-gradient-to-br from-slate-100 to-blue-50 ring-1 ring-black/5"
+      className="relative z-0 isolate rounded-xl overflow-hidden bg-gradient-to-br from-slate-100 to-blue-50 ring-1 ring-black/5"
     />
   );
 });

@@ -171,7 +171,7 @@ export default function MapSidebar({
             </div>
           </div>
         ) : (
-          <div ref={mapContainerRef} className="w-full h-full" style={{ minHeight: "100%" }} />
+          <div ref={mapContainerRef} className="relative z-0 isolate w-full h-full overflow-hidden" style={{ minHeight: "100%" }} />
         )}
 
         {/* Empty state */}

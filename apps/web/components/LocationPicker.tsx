@@ -114,7 +114,7 @@ export default function LocationPicker({ latitude, longitude, onSave, onAutoGeoc
       {mode === 'pick' && (
         <div>
           <p className="text-xs text-gray-500 mb-2">Click on the map to set your location, or drag the marker.</p>
-          <div ref={mapRef} className="h-[200px] md:h-[250px] rounded-xl overflow-hidden border border-gray-200 mb-3" />
+          <div ref={mapRef} className="relative z-0 isolate h-[200px] md:h-[250px] rounded-xl overflow-hidden border border-gray-200 mb-3" />
           {coords && (
             <div className="flex items-center gap-2">
               <span className="text-[10px] text-gray-500">Lat: {coords.lat.toFixed(5)}, Lon: {coords.lon.toFixed(5)}</span>
