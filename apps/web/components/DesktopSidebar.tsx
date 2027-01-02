@@ -261,28 +261,29 @@ function DesktopSidebarInner({ className = "", onCollapseChange }: DesktopSideba
 
       {/* Profile / Emergency / WhatsApp */}
       <div className="px-2 py-2 border-t border-white/10 space-y-1">
-        <button onClick={() => handleNav(user ? "/dashboard/profile" : "/login", false)} title="Profile"
-          className="w-full flex flex-col lg:flex-row items-center gap-1 lg:gap-3 py-2 px-1 lg:px-3 rounded-xl text-white/70 hover:bg-white/10 hover:text-white transition">
+        <button onClick={() => handleNav(user ? "/dashboard/profile" : "/login", false)} title="Profile" aria-label="Profile"
+          className={`w-full flex flex-col items-center gap-1 py-2 px-1 rounded-xl overflow-hidden text-white/70 hover:bg-white/10 hover:text-white transition ${isExpanded ? "lg:flex-row lg:gap-3 lg:px-3" : "lg:justify-center"}`}>
           <span className="w-8 h-8 rounded-full bg-gradient-to-br from-teal-400 to-blue-600 flex items-center justify-center text-white text-sm font-bold shrink-0">
             {user ? user.email.charAt(0).toUpperCase() : <User className="w-4 h-4" />}
           </span>
-          <span className="hidden lg:block min-w-0 text-left">
+          {isExpanded && <span className="hidden lg:block min-w-0 text-left">
             <span className="block text-xs font-semibold truncate">{user ? user.email : "Guest"}</span>
             <span className="block text-[10px] text-white/40">{user ? user.role.replace("_", " ") : "Sign in"}</span>
-          </span>
-          <span className="text-[9px] lg:hidden">Profile</span>
+          </span>}
+          {!isExpanded && <span className="text-[9px] lg:hidden">Profile</span>}
         </button>
-        <button onClick={() => handleNav("/hospitals", false)} title="Emergency — nearest hospitals"
-          className="relative w-full flex flex-col lg:flex-row items-center gap-0.5 lg:gap-3 py-2 px-1 lg:px-3 rounded-xl bg-red-500/15 text-red-300 hover:bg-red-500/25 transition">
+        <button onClick={() => handleNav("/hospitals", false)} title="Emergency — nearest hospitals" aria-label="Emergency — nearest hospitals"
+          className={`relative w-full flex flex-col items-center gap-0.5 py-2 px-1 rounded-xl overflow-hidden bg-red-500/15 text-red-300 hover:bg-red-500/25 transition ${isExpanded ? "lg:flex-row lg:gap-3 lg:px-3" : "lg:justify-center lg:py-2.5"}`}>
           <Siren className="w-5 h-5 shrink-0" />
-          <span className="text-[9px] lg:text-sm font-semibold">Emergency</span>
+          <span className={`text-[9px] font-semibold ${isExpanded ? "lg:text-sm" : "lg:hidden"}`}>Emergency</span>
           <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-red-400 animate-pulse" aria-label="live" />
         </button>
         <a href={process.env.NEXT_PUBLIC_HEALTARA_WHATSAPP_NUMBER ? `https://wa.me/${process.env.NEXT_PUBLIC_HEALTARA_WHATSAPP_NUMBER.replace(/\D/g, "")}?text=${encodeURIComponent("Namaste, I need help booking on HealTara")}` : "/search"}
           target={process.env.NEXT_PUBLIC_HEALTARA_WHATSAPP_NUMBER ? "_blank" : undefined} rel="noreferrer" title="Book on WhatsApp"
-          className="w-full flex flex-col lg:flex-row items-center gap-0.5 lg:gap-3 py-2 px-1 lg:px-3 rounded-xl bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 transition">
+          aria-label="Book on WhatsApp"
+          className={`w-full flex flex-col items-center gap-0.5 py-2 px-1 rounded-xl overflow-hidden bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 transition ${isExpanded ? "lg:flex-row lg:gap-3 lg:px-3" : "lg:justify-center lg:py-2.5"}`}>
           <MessageCircle className="w-5 h-5 shrink-0" />
-          <span className="text-[9px] lg:text-sm font-semibold">WhatsApp</span>
+          <span className={`text-[9px] font-semibold ${isExpanded ? "lg:text-sm" : "lg:hidden"}`}>WhatsApp</span>
         </a>
       </div>
 
@@ -290,11 +291,9 @@ function DesktopSidebarInner({ className = "", onCollapseChange }: DesktopSideba
       {user && (
         <div className="py-2 px-2 border-t border-white/10">
           <button onClick={logout} title={!isExpanded ? "Log Out" : undefined}
-            className={`w-full flex items-center gap-3 py-2.5 px-3 rounded-xl text-white/50 hover:bg-white/10 hover:text-red-400 transition-all ${
-              "flex-col lg:flex-row gap-0.5 lg:gap-3 px-1 lg:px-3"
-            }`}>
+            className={`w-full flex flex-col items-center gap-0.5 py-2.5 px-1 rounded-xl overflow-hidden text-white/50 hover:bg-white/10 hover:text-red-400 transition-all ${isExpanded ? "lg:flex-row lg:gap-3 lg:px-3" : "lg:justify-center"}`}>
             <LogOut className="flex-shrink-0 w-5 h-5" />
-            <span className="text-[9px] lg:text-sm font-medium">Log Out</span>
+            <span className={`text-[9px] font-medium ${isExpanded ? "lg:text-sm" : "lg:hidden"}`}>Log Out</span>
           </button>
         </div>
       )}

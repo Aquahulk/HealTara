@@ -201,8 +201,9 @@ function DoctorsPageContent({ initialDoctors = [] }: { initialDoctors?: Doctor[]
         {/* Two-column layout: Doctor list + Map Sidebar */}
         <div className="pb-20 md:pb-0">
           {/* Doctors List (constrained width) */}
-          <div className="max-w-2xl">
-            <div className="space-y-4 md:space-y-6">
+          {/* Hospital-card style grid (was single-column large cards) */}
+          <div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 md:gap-6">
               {filteredDoctors.map((doctor: any) => (
                 <DoctorOyoCard
                   key={doctor.id}

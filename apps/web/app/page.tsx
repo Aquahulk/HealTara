@@ -980,8 +980,8 @@ export default function HomePage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-3 transition-all duration-500 ease-in-out">
                   {filteredDoctors.map((doctor, index) => (
                     <motion.div key={doctor.id} initial={{ opacity: 0, scale: 0.97 }} whileInView={{ opacity: 1, scale: 1 }}
-                      viewport={{ once: true }} transition={{ delay: index * 0.04 }}>
-                      {/* Detailed old-style card; tap opens ONLY right panel / mobile sheet, no modal */}
+                      viewport={{ once: true }} transition={{ delay: index * 0.04 }} className="h-full">
+                      {/* Hospital-style doctor card; tap opens ONLY right panel / mobile sheet, no modal */}
                       <DoctorOyoCard doctor={doctor as any} openRichOnTap={false} onCardClick={() => selectDoctor(doctor)} onBookAppointment={() => handleBookAppointment(doctor)} />
                     </motion.div>
                   ))}

@@ -97,11 +97,10 @@ export default function EntityInfoPopup({ entity, type, onClose, onBook, top = 6
       key={`${type}-${entity.id}`}
       role="dialog" aria-modal="false"
       aria-label={`${isDoctor ? "Dr. " : ""}${name} details`}
-      className="fixed inset-0 z-[70] flex w-full flex-col overflow-hidden border-l border-slate-200 bg-white text-slate-900 shadow-2xl sm:left-auto sm:w-[440px] lg:top-16 lg:w-[31vw]"
-      style={{ height: "100dvh" }}
+      className="fixed inset-0 z-[70] flex h-[100dvh] w-full flex-col overflow-hidden border-l border-slate-200 bg-white text-slate-900 shadow-2xl sm:left-auto sm:w-[380px] lg:top-16 lg:h-[calc(100dvh-64px)] lg:w-[340px] xl:w-[360px]"
     >
       {/* Header */}
-      <div className="relative shrink-0 bg-slate-900 px-5 pb-5 pt-4 text-white">
+      <div className="relative shrink-0 bg-slate-900 px-4 pb-4 pt-4 text-white">
         <div className="absolute right-3 top-3 flex items-center gap-2">
           <SaveButton entityType={isDoctor ? "doctor" : "hospital"} entityId={entity.id} />
           <button onClick={onClose} aria-label="Close details"
@@ -112,9 +111,9 @@ export default function EntityInfoPopup({ entity, type, onClose, onBook, top = 6
         <div className="flex items-start gap-4 pr-24">
           {image ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={image} alt={name} className="h-20 w-20 shrink-0 rounded-xl object-cover ring-2 ring-white/40" />
+            <img src={image} alt={name} className="h-16 w-16 shrink-0 rounded-xl object-cover ring-2 ring-white/40" />
           ) : (
-            <div aria-hidden className="grid h-20 w-20 shrink-0 place-items-center rounded-xl bg-teal-700 text-2xl font-bold tracking-wide text-white ring-2 ring-white/40">
+            <div aria-hidden className="grid h-16 w-16 shrink-0 place-items-center rounded-xl bg-teal-700 text-xl font-bold tracking-wide text-white ring-2 ring-white/40">
               {initials}
             </div>
           )}
@@ -135,7 +134,7 @@ export default function EntityInfoPopup({ entity, type, onClose, onBook, top = 6
       </div>
 
       {/* Scrollable details — everything visible, labelled, high contrast */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">
           <EnhancedRatingDisplay entityType={isDoctor ? "doctor" : "hospital"} entityId={String(entity.id)} size="md" showDistribution />
         </div>
