@@ -218,27 +218,27 @@ function WalkInReserveBox({ userId }: { userId: number }) {
   };
 
   return (
-    <div className="p-4">
-      <form onSubmit={onReserve} className="grid grid-cols-1 md:grid-cols-5 gap-3">
-        <div>
-          <label className="block text-xs font-medium text-gray-700 mb-1">Patient Name</label>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., Rahul Sharma" className="w-full px-3 py-2 border rounded-md text-sm" />
+    <div className="p-2.5 sm:p-4">
+      <form onSubmit={onReserve} className="grid grid-cols-2 md:grid-cols-5 gap-2 sm:gap-3">
+        <div className="col-span-2 md:col-span-1">
+          <label className="block text-[11px] font-medium text-gray-700 mb-0.5">Patient Name</label>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., Rahul Sharma" className="w-full h-9 px-2.5 border rounded-lg text-sm min-w-0" />
         </div>
         <div>
-          <label className="block text-xs font-medium text-gray-700 mb-1">Phone *</label>
-          <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10-digit mobile" inputMode="tel" className="w-full px-3 py-2 border rounded-md text-sm" />
+          <label className="block text-[11px] font-medium text-gray-700 mb-0.5">Phone *</label>
+          <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10-digit mobile" inputMode="tel" className="w-full h-9 px-2.5 border rounded-lg text-sm min-w-0" />
         </div>
         <div>
-          <label className="block text-xs font-medium text-gray-700 mb-1">Email (if no phone)</label>
-          <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="patient@email.com" inputMode="email" className="w-full px-3 py-2 border rounded-md text-sm" />
+          <label className="block text-[11px] font-medium text-gray-700 mb-0.5">Email (if no phone)</label>
+          <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="patient@email.com" inputMode="email" className="w-full h-9 px-2.5 border rounded-lg text-sm min-w-0" />
         </div>
         <div>
-          <label className="block text-xs font-medium text-gray-700 mb-1">Time</label>
-          <select name="walkin-time" value={selectedTime} onChange={(e) => setSelectedTime(e.target.value)} className="w-full px-3 py-2 border rounded-md text-sm">
+          <label className="block text-[11px] font-medium text-gray-700 mb-0.5">Time</label>
+          <select name="walkin-time" value={selectedTime} onChange={(e) => setSelectedTime(e.target.value)} className="w-full h-9 px-2.5 border rounded-lg text-sm min-w-0">
             <option value="" disabled>Select an available time</option>
             {times.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
-          <div className="mt-1 text-xs text-gray-500">
+          <div className="mt-0.5 text-[11px] text-gray-500">
             {loading ? 'Refreshing…' : (
               (() => {
                 const hh = selectedTime ? selectedTime.slice(0,2) : null;
@@ -252,11 +252,11 @@ function WalkInReserveBox({ userId }: { userId: number }) {
             )}
           </div>
         </div>
-        <div className="flex items-end">
-          <button type="submit" disabled={loading || !name.trim() || (!phone.trim() && !email.trim()) || !times.length} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-sm">
+        <div className="col-span-2 md:col-span-1 flex items-end gap-2">
+          <button type="submit" disabled={loading || !name.trim() || (!phone.trim() && !email.trim()) || !times.length} className="flex-1 md:flex-none h-9 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-sm font-semibold">
             Reserve
           </button>
-          <button type="button" onClick={refreshTimes} className="ml-2 px-3 py-2 bg-gray-200 hover:bg-gray-300 text-gray-900 rounded-md text-xs">
+          <button type="button" onClick={refreshTimes} className="h-9 px-3 bg-gray-200 hover:bg-gray-300 text-gray-900 rounded-lg text-xs font-semibold">
             Refresh
           </button>
         </div>
@@ -719,6 +719,8 @@ export default function DashboardPage() {
   const [doctorStatusFilter, setDoctorStatusFilter] = useState<'ALL'|'CONFIRMED'|'PENDING'|'CANCELLED'|'EMERGENCY'>('ALL'); // Doctor-only filter
   const [apptRefreshing, setApptRefreshing] = useState(false); // Appointments section refresh indicator
   const [apptLastRefreshed, setApptLastRefreshed] = useState<Date | null>(null);
+  const [apptMsg, setApptMsg] = useState<string | null>(null); // visible Refresh/Token feedback
+  const [tokenBusy, setTokenBusy] = useState(false);
   const [apptCountdown, setApptCountdown] = useState(10); // Countdown to next auto-refresh
   const [selectedHourKey, setSelectedHourKey] = useState<string | null>(null); // "dateKey:hour" e.g. "2026-05-28:9"
   const [collapsedHourKeys, setCollapsedHourKeys] = useState<Record<string, boolean>>({}); // Collapse per hour box
@@ -4059,13 +4061,13 @@ const [socketReady, setSocketReady] = useState(false);
         {activeTab === 'appointments' && (
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
             {/* Tab header */}
-            <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+            <div className="px-3 py-2.5 sm:px-5 sm:py-4 border-b border-gray-100 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3 className="text-base font-bold text-gray-900">
                   {user.role === 'DOCTOR' ? 'Appointments' : user.role === 'HOSPITAL_ADMIN' ? 'Hospital Bookings' : 'My Appointments'}
                 </h3>
                 <div className="flex items-center gap-2 mt-0.5">
-                  <p className="text-xs text-gray-400">View and manage your appointments</p>
+                  <p className="text-xs text-gray-400 hidden sm:block">View and manage your appointments</p>
                   {apptLastRefreshed && (
                     <span className="text-[10px] text-gray-300">
                       · updated {apptLastRefreshed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
@@ -4082,20 +4084,24 @@ const [socketReady, setSocketReady] = useState(false);
                   )}
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 w-full sm:w-auto">
                 {/* Manual refresh button */}
                 <button
                   onClick={async () => {
                     try {
-                      setApptRefreshing(true);
-                      const [appts, mySlots] = await Promise.all([
+                      setApptRefreshing(true); setApptMsg(null);
+                      const [appts, mySlots, tok] = await Promise.all([
                         apiClient.getMyAppointments().catch(() => null),
                         user.role === 'DOCTOR' ? apiClient.getSlots({ doctorId: user.id }).catch(() => null) : Promise.resolve(null),
+                        user.role === 'DOCTOR' ? apiClient.getDoctorTokensToday(user.id).catch(() => null) : Promise.resolve(null),
                       ]);
-                      if (appts) { setAppointments(appts); if (user.role === 'DOCTOR') setDoctorAppointmentsMap(prev => ({ ...prev, [user.id]: appts })); }
+                      if (!appts) { setApptMsg('⚠️ Refresh failed — check connection and try again'); return; }
+                      setAppointments(appts); if (user.role === 'DOCTOR') setDoctorAppointmentsMap(prev => ({ ...prev, [user.id]: appts }));
                       if (mySlots) setSlots(Array.isArray(mySlots) ? mySlots : []);
+                      if (tok) setDoctorTokenToday({ currentToken: Number(tok.currentToken || 0), total: Array.isArray(tok.tokens) ? tok.tokens.length : 0 });
                       setApptLastRefreshed(new Date());
-                    } catch {} finally { setApptRefreshing(false); }
+                      setApptMsg('✅ Updated just now');
+                    } catch { setApptMsg('⚠️ Refresh failed — try again'); } finally { setApptRefreshing(false); }
                   }}
                   disabled={apptRefreshing}
                   className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 border border-gray-200 rounded-lg transition-all disabled:opacity-50"
@@ -4107,46 +4113,52 @@ const [socketReady, setSocketReady] = useState(false);
                   {apptRefreshing ? 'Refreshing…' : 'Refresh'}
                 </button>
                 {user.role === 'DOCTOR' && (
-                <div className="flex items-center gap-2 bg-blue-50 border border-blue-100 px-3 py-1.5 rounded-lg">
+                <div className="flex flex-1 sm:flex-none items-center justify-between sm:justify-start gap-2 bg-blue-50 border border-blue-100 px-2.5 py-1.5 rounded-lg min-w-0">
                   <span className="text-xs text-blue-600 font-medium">Token</span>
-                  <span className="text-sm font-bold text-blue-700">{doctorTokenToday.currentToken} / {doctorTokenToday.total}</span>
+                  <span className="text-sm font-bold text-blue-700 whitespace-nowrap">{doctorTokenToday.currentToken} / {doctorTokenToday.total}</span>
                   {doctorTokenToday.currentToken === 0 && (
-                    <button className="ml-1 px-3 py-0.5 text-xs font-bold bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-all"
+                    <button disabled={tokenBusy} className="ml-1 px-3 py-1 text-xs font-bold bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50 transition-all"
                       onClick={async () => {
                         try {
+                          setTokenBusy(true); setApptMsg(null);
                           const r = await apiClient.startDoctorToken(user.id);
                           setDoctorTokenToday({ currentToken: Number(r.currentToken || 0), total: Array.isArray(r.tokens) ? r.tokens.length : doctorTokenToday.total });
+                          setApptMsg(`✅ Token queue started — now serving token ${Number(r.currentToken || 1)}`);
                         } catch (e: any) {
-                          console.error('Token start failed:', e?.message);
-                          // Show inline feedback
                           const msg = e?.message || 'Failed to start token queue';
                           if (msg.includes('already started')) {
-                            // Refresh state
                             try {
                               const r = await apiClient.getDoctorTokensToday(user.id);
                               setDoctorTokenToday({ currentToken: Number(r.currentToken || 0), total: Array.isArray(r.tokens) ? r.tokens.length : 0 });
-                            } catch {}
-                          }
-                        }
-                      }}>Start</button>
+                              setApptMsg('ℹ️ Token queue already started for today');
+                            } catch { setApptMsg('⚠️ ' + msg); }
+                          } else if (msg.includes('No appointments')) {
+                            setApptMsg('ℹ️ No appointments today yet — token queue starts after the first booking/walk-in');
+                          } else setApptMsg('⚠️ ' + msg);
+                        } finally { setTokenBusy(false); }
+                      }}>{tokenBusy ? 'Starting…' : 'Start'}</button>
                   )}
                   <button className="px-2 py-0.5 text-xs font-semibold bg-white border border-blue-200 text-blue-600 rounded-md hover:bg-blue-50 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
                     onClick={async () => {
                       try {
+                        setTokenBusy(true); setApptMsg(null);
                         const r = await apiClient.advanceDoctorToken(user.id);
-                        setDoctorTokenToday(prev => ({ ...prev, currentToken: Number(r.currentToken || prev.currentToken) }));
-                      } catch {}
+                        setDoctorTokenToday(prev => ({ ...prev, currentToken: Number(r.currentToken || prev.currentToken), total: Array.isArray((r as any).tokens) ? (r as any).tokens.length : prev.total }));
+                        setApptMsg(`✅ Now serving token ${Number(r.currentToken || 0)}`);
+                      } catch (e: any) { setApptMsg('⚠️ ' + (e?.message || 'Could not advance token')); }
+                      finally { setTokenBusy(false); }
                     }}
-                    disabled={doctorTokenToday.currentToken === 0 || doctorTokenToday.currentToken >= doctorTokenToday.total}>
+                    disabled={tokenBusy || doctorTokenToday.currentToken === 0 || doctorTokenToday.currentToken >= doctorTokenToday.total}>
                     Next →
                   </button>
                 </div>
                 )}
               </div>
             </div>
-            <div id="walk-in-reservation-section" className="p-4 bg-gray-50/50">
+            {apptMsg && <div className="px-3 sm:px-5 py-1.5 text-[11px] font-semibold text-gray-700 bg-amber-50 border-b border-amber-100">{apptMsg}</div>}
+            <div id="walk-in-reservation-section" className="p-2.5 sm:p-4 bg-gray-50/50">
               {user.role === 'DOCTOR' && (
-                <div className="bg-white border rounded-2xl shadow-sm mb-6">
+                <div className="bg-white border rounded-xl shadow-sm mb-3 sm:mb-6 overflow-hidden">
                   <div className="px-3 py-2 md:px-4 md:py-3 border-b bg-blue-50 flex items-center justify-between">
                     <h4 className="text-sm font-semibold text-blue-900">Walk-in Reservation</h4>
                     <div className="text-xs text-blue-700">Today</div>
