@@ -202,23 +202,26 @@ function WalkInReserveBox({ userId }: { userId: number }) {
   };
 
   return (
-    <div className="p-2.5 sm:p-4">
-      <form onSubmit={onReserve} className="grid grid-cols-2 md:grid-cols-5 gap-2 sm:gap-3">
-        <div className="col-span-2 md:col-span-1">
-          <label className="block text-[11px] font-medium text-gray-700 mb-0.5">Patient Name</label>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., Rahul Sharma" className="w-full h-9 px-2.5 border rounded-lg text-sm min-w-0" />
+    <div className="p-3 sm:p-4 bg-gradient-to-br from-emerald-50 via-white to-blue-50">
+      {/* Layout 2027-01-02 per Zinny (HEALTARA group): Row 1 = Patient Name + Phone Number,
+          Row 2 = Email + Time, Reserve/Refresh below; section highlighted.
+          Previous: grid-cols-2 md:grid-cols-5, name col-span-2, plain white/blue header. */}
+      <form onSubmit={onReserve} className="grid grid-cols-2 gap-2.5 sm:gap-3">
+        <div className="min-w-0">
+          <label className="block text-[11px] sm:text-xs font-semibold text-emerald-900 mb-1">Patient Name *</label>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., Rahul Sharma" autoComplete="name" className="w-full min-w-0 px-2.5 sm:px-3 py-2.5 bg-white border border-emerald-200 rounded-lg text-sm shadow-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200" />
         </div>
         <div>
-          <label className="block text-[11px] font-medium text-gray-700 mb-0.5">Phone *</label>
-          <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10-digit mobile" inputMode="tel" className="w-full h-9 px-2.5 border rounded-lg text-sm min-w-0" />
+          <label className="block text-[11px] sm:text-xs font-semibold text-emerald-900 mb-1">Phone Number *</label>
+          <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10-digit mobile" type="tel" inputMode="tel" autoComplete="tel" className="w-full min-w-0 px-2.5 sm:px-3 py-2.5 bg-white border border-emerald-200 rounded-lg text-sm shadow-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200" />
         </div>
         <div>
-          <label className="block text-[11px] font-medium text-gray-700 mb-0.5">Email (if no phone)</label>
-          <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="patient@email.com" inputMode="email" className="w-full h-9 px-2.5 border rounded-lg text-sm min-w-0" />
+          <label className="block text-[11px] sm:text-xs font-semibold text-emerald-900 mb-1">Email <span className="font-medium text-gray-500">(if no phone)</span></label>
+          <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="patient@email.com" type="email" inputMode="email" autoComplete="email" className="w-full min-w-0 px-2.5 sm:px-3 py-2.5 bg-white border border-blue-200 rounded-lg text-sm shadow-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200" />
         </div>
         <div>
-          <label className="block text-[11px] font-medium text-gray-700 mb-0.5">Time</label>
-          <select name="walkin-time" value={selectedTime} onChange={(e) => setSelectedTime(e.target.value)} className="w-full h-9 px-2.5 border rounded-lg text-sm min-w-0">
+          <label className="block text-[11px] sm:text-xs font-semibold text-emerald-900 mb-1">Time *</label>
+          <select name="walkin-time" value={selectedTime} onChange={(e) => setSelectedTime(e.target.value)} className="w-full min-w-0 px-2.5 sm:px-3 py-2.5 bg-white border border-blue-200 rounded-lg text-sm shadow-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200">
             <option value="" disabled>Select an available time</option>
             {times.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
@@ -238,12 +241,12 @@ function WalkInReserveBox({ userId }: { userId: number }) {
             )}
           </div>
         </div>
-        <div className="col-span-2 md:col-span-1 flex items-end gap-2">
-          <button type="submit" disabled={loading || !name.trim() || (!phone.trim() && !email.trim()) || !times.length} className="flex-1 md:flex-none h-9 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-sm font-semibold">
-            Reserve
+        <div className="col-span-2 flex items-center gap-2 pt-0.5">
+          <button type="submit" disabled={loading || !name.trim() || (!phone.trim() && !email.trim()) || !times.length} className="flex-1 sm:flex-none sm:px-8 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-lg text-sm shadow-md shadow-emerald-200 transition-all active:scale-[0.99]">
+            Reserve Walk-in
           </button>
-          <button type="button" onClick={refreshTimes} className="h-9 px-3 bg-gray-200 hover:bg-gray-300 text-gray-900 rounded-lg text-xs font-semibold">
-            Refresh
+          <button type="button" onClick={refreshTimes} className="px-4 py-2.5 bg-white hover:bg-gray-50 border border-gray-300 text-gray-800 font-medium rounded-lg text-xs shadow-sm transition-all active:scale-[0.99]">
+            ↻ Refresh
           </button>
         </div>
       </form>
@@ -4027,10 +4030,10 @@ const [socketReady, setSocketReady] = useState(false);
             {apptMsg && <div className="px-3 sm:px-5 py-1.5 text-[11px] font-semibold text-gray-700 bg-amber-50 border-b border-amber-100">{apptMsg}</div>}
             <div id="walk-in-reservation-section" className="p-2.5 sm:p-4 bg-gray-50/50">
               {user.role === 'DOCTOR' && (
-                <div className="bg-white border rounded-xl shadow-sm mb-3 sm:mb-6 overflow-hidden">
-                  <div className="px-3 py-2 md:px-4 md:py-3 border-b bg-blue-50 flex items-center justify-between">
-                    <h4 className="text-sm font-semibold text-blue-900">Walk-in Reservation</h4>
-                    <div className="text-xs text-blue-700">Today</div>
+                <div className="bg-white border-2 border-emerald-300 rounded-2xl shadow-lg shadow-emerald-100 ring-4 ring-emerald-50 mb-3 sm:mb-6 overflow-hidden">
+                  <div className="px-3 py-2.5 md:px-4 md:py-3 bg-gradient-to-r from-emerald-600 via-teal-600 to-blue-600 flex items-center justify-between gap-2">
+                    <h4 className="text-sm sm:text-base font-bold text-white flex items-center gap-1.5">🚶 Walk-in Reservation <span className="hidden sm:inline text-[10px] font-semibold bg-white/20 text-white px-2 py-0.5 rounded-full">⚡ Quick add</span></h4>
+                    <div className="text-[11px] sm:text-xs font-semibold bg-white text-emerald-700 px-2.5 py-1 rounded-full shadow-sm shrink-0">Today</div>
                   </div>
                   <WalkInReserveBox userId={user.id} />
                 </div>
