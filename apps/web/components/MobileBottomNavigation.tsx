@@ -43,10 +43,10 @@ export default function MobileBottomNavigation({ currentPath, className = "" }: 
       { href: "/dashboard?tab=appointments", icon: Calendar, label: "Appts" },
       { href: "/dashboard?tab=analytics", icon: BarChart3, label: "Analytics" },
     ] : role === "SLOT_ADMIN" ? [
-      { href: "/dashboard", icon: LayoutDashboard, label: "Overview" },
-      { href: "/dashboard?tab=appointments", icon: Calendar, label: "Appts" },
-      { href: "/dashboard?tab=slots", icon: Clock, label: "Slots" },
-      { href: "/dashboard/profile", icon: User, label: "Profile" },
+      { href: "/slot-admin", icon: LayoutDashboard, label: "Queue" },
+      { href: "/slot-admin#appointments", icon: Calendar, label: "Appts" },
+      { href: "/slot-admin#assigned-slots", icon: Clock, label: "Slots" },
+      { href: "/slot-admin#doctor-timing", icon: User, label: "Timing" },
     ] : role === "ADMIN" ? [
       { href: "/admin-secure-panel-7x9y2z-2024", icon: ShieldCheck, label: "Admin" },
       { href: "/doctors", icon: Stethoscope, label: "Doctors" },
@@ -76,7 +76,9 @@ export default function MobileBottomNavigation({ currentPath, className = "" }: 
       { href: "/dashboard?tab=analytics", icon: BarChart3, label: "Analytics" },
       { href: "/dashboard?tab=settings", icon: Settings, label: "Settings" },
     ] : role === "SLOT_ADMIN" ? [
-      { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard" },
+      { href: "/slot-admin#pending-bookings", icon: ClipboardList, label: "Pending" },
+      { href: "/slot-admin#emergency-requests", icon: ShieldCheck, label: "Emergency" },
+      { href: "/slot-admin#time-off", icon: Clock, label: "Time-Off" },
       { href: "/dashboard/profile", icon: User, label: "My Profile" },
     ] : role === "ADMIN" ? [
       { href: "/admin-secure-panel-7x9y2z-2024", icon: ShieldCheck, label: "Admin Panel" },

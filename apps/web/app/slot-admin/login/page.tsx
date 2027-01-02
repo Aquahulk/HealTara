@@ -40,7 +40,7 @@ export default function SlotAdminLoginPage() {
       localStorage.setItem("slotAdminToken", token); // Keep for backward compatibility
       localStorage.setItem("authToken", token); // Use the correct key that AuthContext looks for
       localStorage.setItem("user", JSON.stringify({ id: decoded.userId, email: decoded.email, role: decoded.role }));
-      window.location.href = "/dashboard";
+      window.location.href = "/slot-admin";
     } catch (e: any) {
       setMessage(e?.message || "Login failed");
     } finally {
@@ -50,10 +50,14 @@ export default function SlotAdminLoginPage() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center p-6">
-      <div className="bg-white shadow-lg rounded-lg w-full max-w-md p-6">
-        <div className="text-5xl mb-4">🕒</div>
-        <h1 className="text-2xl font-bold text-gray-800">Doctors Management Panel</h1>
-        <p className="text-gray-600 mb-6">Sign in as Slot Admin or Admin</p>
+      <div className="bg-white shadow-2xl rounded-3xl w-full max-w-md overflow-hidden">
+        <div className="bg-gradient-to-r from-teal-500 via-blue-600 to-violet-600 p-6 text-white">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.svg" alt="HealTara" className="h-10 w-auto bg-white/90 rounded-lg px-2 py-1 mb-3" />
+          <h1 className="text-2xl font-black">Slot Admin</h1>
+          <p className="text-white/85 text-sm">Doctors Management Panel · Sign in as Slot Admin or Admin</p>
+        </div>
+        <div className="p-6">
 
         {message && (
           <div className="mb-4 p-3 bg-yellow-100 text-yellow-800 rounded-lg">
@@ -68,7 +72,7 @@ export default function SlotAdminLoginPage() {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full border border-gray-300 rounded-lg p-2"
+              className="w-full border border-gray-300 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
               placeholder="you@example.com"
             />
           </div>
@@ -78,14 +82,15 @@ export default function SlotAdminLoginPage() {
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full border border-gray-300 rounded-lg p-2"
+              className="w-full border border-gray-300 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
               placeholder="••••••••"
+              onKeyDown={(e) => e.key === "Enter" && handleLogin()}
             />
           </div>
           <button
             onClick={handleLogin}
             disabled={loading}
-            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg transition-all duration-200 disabled:opacity-50"
+            className="w-full bg-gradient-to-r from-teal-500 to-blue-600 hover:opacity-95 text-white font-bold py-3 px-4 rounded-xl transition disabled:opacity-50"
           >
             {loading ? "Signing in..." : "Sign In"}
           </button>
@@ -94,6 +99,7 @@ export default function SlotAdminLoginPage() {
         <div className="text-center mt-6 text-sm text-gray-600">
           Need help? Ask your doctor or hospital admin to set up your Slot Admin account in their dashboard.{" "}
           <Link href="/" className="text-blue-600 underline">Go home</Link>
+        </div>
         </div>
       </div>
     </div>

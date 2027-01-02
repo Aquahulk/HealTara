@@ -182,7 +182,7 @@ export default function SlotAdminPanelPage() {
   const [editStart, setEditStart] = useState<string>('');
   const [editEnd, setEditEnd] = useState<string>('');
   const [editReason, setEditReason] = useState<string>('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
   const [allotDateMap, setAllotDateMap] = useState<Record<number, string>>({});
   const [allotTimeMap, setAllotTimeMap] = useState<Record<number, string>>({});
@@ -945,11 +945,9 @@ const [viewMode, setViewMode] = useState<'day' | 'grouped'>('day');
   return (
     <div className="min-h-screen bg-gray-50 text-gray-900 flex">
       {/* Compact Sidebar */}
-      <aside className="hidden lg:flex flex-col w-52 bg-white border-r border-gray-100 fixed h-screen overflow-y-auto">
+      <aside className="hidden lg:flex flex-col w-52 bg-gradient-to-b from-slate-950 via-blue-950 to-slate-900 text-white fixed h-screen overflow-y-auto">
         <div className="p-4 flex-1">
-          <div className="flex items-center gap-2 mb-5 pb-3 border-b border-gray-100">
-            <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white text-sm">🕒</div>
-            <div className="text-sm font-bold text-gray-900">Slot Admin</div>
+          <div className="mb-5 pb-3 border-b border-white/10"><img src="/logo.svg" alt="HealTara" className="h-9 w-auto bg-white rounded-lg px-2 py-1 mb-2" /><div className="text-sm font-black">Slot Admin</div><div className="text-[10px] text-emerald-300 font-semibold">● Live queue</div>
           </div>
           <nav className="space-y-1">
             {[
@@ -961,15 +959,15 @@ const [viewMode, setViewMode] = useState<'day' | 'grouped'>('day');
               { href: '#assigned-slots', icon: '📋', label: 'Slots' },
               { href: '#doctor-timing', icon: '⏰', label: 'Timing' },
             ].map(n => (
-              <a key={n.href} href={n.href} className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-gray-600 hover:bg-blue-50 hover:text-blue-700 transition-colors">
+              <a key={n.href} href={n.href} className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold text-white/75 hover:bg-white/10 hover:text-white transition-colors">
                 <span>{n.icon}</span><span>{n.label}</span>
               </a>
             ))}
           </nav>
         </div>
-        <div className="p-4 border-t border-gray-100">
-          <button onClick={handleLogout} className="w-full text-xs text-red-500 hover:text-red-700 font-medium py-1.5 rounded-lg hover:bg-red-50 transition-colors">Logout</button>
-          <Link href="/slot-admin/login" className="block text-center text-[10px] text-gray-400 hover:text-gray-600 mt-1">Switch Account</Link>
+        <div className="p-4 border-t border-white/10">
+          <button onClick={handleLogout} className="w-full text-xs text-red-300 hover:text-red-200 font-semibold py-2 rounded-xl hover:bg-white/10 transition-colors">Logout</button>
+          <Link href="/slot-admin/login" className="block text-center text-[10px] text-white/50 hover:text-white mt-1">Switch Account</Link>
         </div>
       </aside>
 
@@ -1005,6 +1003,20 @@ const [viewMode, setViewMode] = useState<'day' | 'grouped'>('day');
             <div className="p-3 rounded-lg bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm font-medium">{message}</div>
           )}
 
+          {loading && appointments.length === 0 ? (
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 animate-pulse" aria-label="Loading slot admin">
+              {[0,1,2,3].map(i => <div key={i} className="h-20 rounded-2xl bg-gray-200" />)}
+            </div>
+          ) : (
+            <div className="rounded-2xl bg-gradient-to-r from-teal-500 via-blue-600 to-violet-600 text-white p-4 flex flex-wrap items-center gap-3 shadow-lg">
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-white/80">Live queue · updates every 10s</div>
+                <div className="font-black truncate">{todayAppts.filter(a=>a.status==='PENDING'||a.status==='CONFIRMED').length} waiting today · {todayAppts.filter(a=>a.status==='EMERGENCY').length} emergency</div>
+              </div>
+              <a href="#pending-bookings" className="bg-white text-blue-700 text-xs font-black px-3 py-2 rounded-xl">View pending</a>
+              <a href="#assigned-slots" className="bg-white/15 text-white text-xs font-black px-3 py-2 rounded-xl">Slots</a>
+            </div>
+          )}
           {/* ── STATS ROW ── */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             {[
