@@ -32,6 +32,7 @@ import { whatsappHealth, verifyWebhook, verifyWebhookSignature, sendAppointmentC
 import { getJwtSecret, sanitizeJsonResponses, isAllowedOrigin, securityHeaders, rateLimit, clampPage, clampPageSize } from './utils/security';
 import { verifyFirebaseIdToken, phonesMatch } from './utils/firebaseAuth';
 import { telegramConfigured, verifyTelegramSecret, telegramAllowed, sendTelegram, telegramReply } from './utils/telegram';
+import { normalizeIndianPhone, normalizeEmail, phoneVariants, phoneOnlyEmail, isPlaceholderEmail } from './utils/patientIdentity';
 
 // Fast in-memory caches to reduce latency on frequent searches
 const DOCTORS_CACHE_MS = 15 * 60 * 1000; // 15 minutes
@@ -3009,68 +3010,143 @@ app.put('/api/doctor/working-hours', authMiddleware, async (req: Request, res: R
   }
 });
 
+// --- Walk-in patient identity -------------------------------------------
+// A walk-in is identified by their real phone and/or email so their records
+// can be fetched later (e.g. when messaging them). The old code created a
+// throwaway `walkin.<doctor>.<ts>@local` user every time; that is removed.
+async function findPatientByContact(phone: string | null, email: string | null) {
+  let byEmail: any = null; let byPhone: any = null;
+  if (email) byEmail = await prisma.user.findUnique({ where: { email }, include: { patientProfile: true } });
+  if (phone) {
+    byPhone = await prisma.user.findFirst({
+      where: { role: 'PATIENT', patientProfile: { phone: { in: phoneVariants(phone) } } },
+      include: { patientProfile: true }, orderBy: { id: 'asc' },
+    });
+    // Phone-only walk-ins created earlier carry the deterministic placeholder.
+    if (!byPhone) byPhone = await prisma.user.findUnique({ where: { email: phoneOnlyEmail(phone) }, include: { patientProfile: true } });
+  }
+  return { byEmail, byPhone };
+}
+
+// Fetch a patient's records by phone/email (for messaging / front desk).
+// Doctor: own appointments + records shared with them. Slot admin: managed
+// doctor's appointments. Hospital admin: their hospitals' doctors. Admin: all.
+app.get('/api/patient-records/lookup', authMiddleware, async (req: Request, res: Response) => {
+  const user = req.user!;
+  if (!['DOCTOR', 'HOSPITAL_ADMIN', 'SLOT_ADMIN', 'ADMIN'].includes(user.role)) {
+    return res.status(403).json({ message: 'Forbidden' });
+  }
+  const phone = normalizeIndianPhone(String(req.query.phone || ''));
+  const email = normalizeEmail(String(req.query.email || ''));
+  if (!phone && !email) return res.status(400).json({ message: 'Provide a valid phone or email.' });
+  try {
+    const { byEmail, byPhone } = await findPatientByContact(phone, email);
+    const patient: any = byEmail || byPhone;
+    if (!patient || patient.role !== 'PATIENT') return res.status(404).json({ message: 'No patient found for this phone/email.' });
+    let doctorIds: number[] | null = null; // null = all (admin)
+    if (user.role === 'DOCTOR') doctorIds = [user.userId];
+    else if (user.role === 'SLOT_ADMIN') {
+      const staffProfile = await prisma.staffProfile.findUnique({ where: { userId: user.userId } }).catch(() => null);
+      const assignment = staffProfile ? await prisma.staffAssignment.findFirst({ where: { staffId: staffProfile.id, status: 'ACTIVE' } }).catch(() => null) : null;
+      doctorIds = assignment?.doctorId ? [assignment.doctorId] : [];
+    } else if (user.role === 'HOSPITAL_ADMIN') {
+      const hospitals = await prisma.hospital.findMany({ where: { adminId: user.userId }, select: { id: true } });
+      const links = await prisma.hospitalDoctor.findMany({ where: { hospitalId: { in: hospitals.map((h: any) => h.id) } }, select: { doctorId: true } });
+      doctorIds = links.map((l: any) => l.doctorId);
+    }
+    const appointments = await prisma.appointment.findMany({
+      where: { patientId: patient.id, ...(doctorIds ? { doctorId: { in: doctorIds } } : {}) },
+      orderBy: { date: 'desc' }, take: 50,
+      include: { doctor: { select: { id: true, doctorProfile: { select: { specialization: true, clinicName: true } } } } },
+    });
+    let records: any[] = [];
+    try {
+      records = await (prisma as any).medicalRecord.findMany({
+        where: { userId: patient.id, ...(user.role === 'DOCTOR' ? { sharedWithDoctorId: user.userId } : user.role === 'ADMIN' ? {} : { id: -1 }) },
+        orderBy: { createdAt: 'desc' }, take: 50,
+        select: { id: true, title: true, recordType: true, recordDate: true, createdAt: true, familyMemberId: true },
+      });
+    } catch {}
+    return res.status(200).json({
+      patient: {
+        id: patient.id, name: patient.patientProfile?.name || null,
+        phone: patient.patientProfile?.phone || phone,
+        email: isPlaceholderEmail(patient.email) ? null : patient.email,
+        isWalkInOnly: patient.canLogin === false,
+      },
+      appointments, records,
+    });
+  } catch (error) {
+    console.error('patient lookup error', error);
+    return res.status(500).json({ message: 'Failed to fetch patient records' });
+  }
+});
+
 // --- Doctor: Reserve a walk-in slot (Protected, Doctor role) ---
 app.post('/api/doctor/walk-in/reserve', authMiddleware, async (req: Request, res: Response) => {
   const user = req.user!;
   if (user.role !== 'DOCTOR') {
     return res.status(403).json({ message: 'Forbidden: Only doctors can reserve walk-in slots.' });
   }
-  const { name, date, time, phone } = (req.body || {}) as { name?: string; date?: string; time?: string; phone?: string };
-  if (!name || !date || !time) {
+  const { name, date, time, phone: rawPhone, email: rawEmail } = (req.body || {}) as { name?: string; date?: string; time?: string; phone?: string; email?: string };
+  if (!name?.trim() || !date || !time) {
     return res.status(400).json({ message: 'Name, date (YYYY-MM-DD) and time (HH:mm) are required.' });
   }
+  const phone = normalizeIndianPhone(rawPhone);
+  const email = normalizeEmail(rawEmail);
+  if (rawPhone && !phone) return res.status(400).json({ message: 'Enter a valid 10-digit mobile number.' });
+  if (rawEmail && !email) return res.status(400).json({ message: 'Enter a valid email address.' });
+  if (!phone && !email) {
+    return res.status(400).json({ message: 'Phone number or email is required for a walk-in, so their records can be fetched later.' });
+  }
   try {
+    const { byEmail, byPhone } = await findPatientByContact(phone, email);
+    if (byEmail && byEmail.role !== 'PATIENT') return res.status(409).json({ message: 'This email belongs to a doctor/hospital account.' });
+    if (byEmail && byPhone && byEmail.id !== byPhone.id) return res.status(409).json({ message: 'Phone and email belong to different patients. Check and retry.' });
     const { start: dayStart, end: dayEnd } = dayWindowUtc(String(date));
     const hour = Number(String(time).slice(0, 2));
-    const { periodMinutes, capacity } = await resolveDoctorCapacity(prisma, user.userId, date, hour);
+    const { capacity } = await resolveDoctorCapacity(prisma, user.userId, date, hour);
     const existingCount = await prisma.appointment.count({
-      where: {
-        doctorId: user.userId,
-        status: { not: 'CANCELLED' },
-        date: { gte: dayStart, lte: dayEnd },
-        time: { startsWith: String(hour).padStart(2, '0') },
-      },
+      where: { doctorId: user.userId, status: { not: 'CANCELLED' }, date: { gte: dayStart, lte: dayEnd }, time: { startsWith: String(hour).padStart(2, '0') } },
     });
-    if (existingCount >= capacity) {
-      return res.status(409).json({ message: 'Capacity reached for this hour.' });
-    }
-    let slot = await prisma.slot.findFirst({
-      where: { doctorId: user.userId, date: { gte: dayStart, lte: dayEnd }, time: String(time) }
-    });
-    if (!slot) {
-      slot = await prisma.slot.create({
-        data: { doctorId: user.userId, date: new Date(date), time: String(time), status: 'BOOKED' }
+    if (existingCount >= capacity) return res.status(409).json({ message: 'Capacity reached for this hour.' });
+    let slot = await prisma.slot.findFirst({ where: { doctorId: user.userId, date: { gte: dayStart, lte: dayEnd }, time: String(time) } });
+    if (slot?.status === 'BOOKED') return res.status(409).json({ message: 'Slot already booked.' });
+
+    // Reuse the existing patient for this phone/email; otherwise create one
+    // proper identity (real email, or phone-derived placeholder + real phone).
+    let patient: any = byEmail || byPhone;
+    const matchedExisting = !!patient;
+    if (!patient) {
+      patient = await prisma.user.create({
+        data: {
+          email: email || phoneOnlyEmail(phone!),
+          password: await bcrypt.hash(Math.random().toString(36).slice(2) + Date.now(), 10),
+          role: 'PATIENT', canLogin: false,
+          patientProfile: { create: { name: String(name).trim(), phone: phone || undefined } },
+        },
+        include: { patientProfile: true },
       });
     } else {
-      if (slot.status === 'BOOKED') {
-        return res.status(409).json({ message: 'Slot already booked.' });
+      // Fill in missing contact details, never overwrite existing identity.
+      const profileData: any = {};
+      if (phone && !patient.patientProfile?.phone) profileData.phone = phone;
+      if (!patient.patientProfile?.name) profileData.name = String(name).trim();
+      if (Object.keys(profileData).length) {
+        if (patient.patientProfile) await prisma.patientProfile.update({ where: { userId: patient.id }, data: profileData });
+        else await prisma.patientProfile.create({ data: { userId: patient.id, ...profileData } });
       }
-      slot = await prisma.slot.update({
-        where: { id: slot.id },
-        data: { status: 'BOOKED' },
-      });
+      if (email && isPlaceholderEmail(patient.email)) {
+        await prisma.user.update({ where: { id: patient.id }, data: { email } }).catch(() => {});
+      }
     }
-    const email = `walkin.${user.userId}.${Date.now()}@local`;
-    const walkin = await prisma.user.create({
-      data: {
-        email,
-        password: 'x',
-        role: 'PATIENT',
-        canLogin: false,
-        patientProfile: {
-          create: { name: String(name), phone: phone ? String(phone) : undefined }
-        }
-      },
-      select: { id: true }
-    });
+    if (!slot) slot = await prisma.slot.create({ data: { doctorId: user.userId, date: new Date(date), time: String(time), status: 'BOOKED' } });
+    else slot = await prisma.slot.update({ where: { id: slot.id }, data: { status: 'BOOKED' } });
     const newAppointment = await prisma.appointment.create({
       data: {
-        date: new Date(date),
-        time: String(time),
-        status: 'CONFIRMED',
-        notes: 'WALK_IN',
-        doctor: { connect: { id: user.userId } },
-        patient: { connect: { id: walkin.id } },
+        date: new Date(date), time: String(time), status: 'CONFIRMED', notes: 'WALK_IN',
+        patientName: String(name).trim(),
+        doctor: { connect: { id: user.userId } }, patient: { connect: { id: patient.id } },
       },
     });
     try {
@@ -3082,7 +3158,11 @@ app.post('/api/doctor/walk-in/reserve', authMiddleware, async (req: Request, res
         broadcastHospitalEvent(m.hospitalId, 'slots:updated', { doctorId: user.userId, date, time });
       }
     } catch {}
-    return res.status(201).json({ message: 'Walk-in slot reserved', appointment: newAppointment });
+    return res.status(201).json({
+      message: matchedExisting ? 'Walk-in reserved for existing patient' : 'Walk-in slot reserved',
+      appointment: newAppointment,
+      patient: { id: patient.id, name: String(name).trim(), phone, email, matchedExisting },
+    });
   } catch (error) {
     console.error('walk-in reserve error', error);
     return res.status(500).json({ message: 'Failed to reserve walk-in slot' });

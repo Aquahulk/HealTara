@@ -998,7 +998,7 @@ class ApiClient {
   }
 
   // Walk-in reservation (doctor)
-  async reserveWalkInSlot(payload: { name: string; date: string; time: string; phone?: string }): Promise<{ appointment: any }> {
+  async reserveWalkInSlot(payload: { name: string; date: string; time: string; phone?: string; email?: string }): Promise<{ appointment: any }> {
     return this.request('/api/doctor/walk-in/reserve', {
       method: 'POST',
       body: JSON.stringify(payload),

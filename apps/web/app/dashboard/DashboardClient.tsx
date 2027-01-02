@@ -70,6 +70,7 @@ import HospitalContextBanner from '@/components/dashboard/HospitalContextBanner'
 function WalkInReserveBox({ userId }: { userId: number }) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [times, setTimes] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedTime, setSelectedTime] = useState('');
@@ -194,12 +195,14 @@ function WalkInReserveBox({ userId }: { userId: number }) {
     setMessage(null);
     setErrMsg(null);
     if (!name.trim() || !selectedTime) { setErrMsg('Please enter name and select a time'); return; }
+    if (!phone.trim() && !email.trim()) { setErrMsg('Enter patient phone number or email — needed to fetch their records later'); return; }
     try {
       setLoading(true);
-      await apiClient.reserveWalkInSlot({ name: name.trim(), phone: phone.trim() || undefined, date: todayStr, time: selectedTime });
+      const res: any = await apiClient.reserveWalkInSlot({ name: name.trim(), phone: phone.trim() || undefined, email: email.trim() || undefined, date: todayStr, time: selectedTime });
       setName('');
       setPhone('');
-      setMessage(`Reserved ${selectedTime} successfully`);
+      setEmail('');
+      setMessage(`Reserved ${selectedTime} successfully${res?.patient?.matchedExisting ? ' — matched existing patient records' : ''}`);
       setTimes((prev) => prev.filter((t) => t !== selectedTime));
       setHoursInfo((prev) => {
         const hh = selectedTime.slice(0,2);
@@ -207,8 +210,8 @@ function WalkInReserveBox({ userId }: { userId: number }) {
       });
       setSelectedTime('');
       await refreshTimes();
-    } catch {
-      setErrMsg('Failed to reserve slot');
+    } catch (e: any) {
+      setErrMsg(e?.message || 'Failed to reserve slot');
     } finally {
       setLoading(false);
     }
@@ -216,14 +219,18 @@ function WalkInReserveBox({ userId }: { userId: number }) {
 
   return (
     <div className="p-4">
-      <form onSubmit={onReserve} className="grid grid-cols-1 md:grid-cols-4 gap-3">
+      <form onSubmit={onReserve} className="grid grid-cols-1 md:grid-cols-5 gap-3">
         <div>
           <label className="block text-xs font-medium text-gray-700 mb-1">Patient Name</label>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., Rahul Sharma" className="w-full px-3 py-2 border rounded-md text-sm" />
         </div>
         <div>
-          <label className="block text-xs font-medium text-gray-700 mb-1">Phone</label>
-          <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Optional" className="w-full px-3 py-2 border rounded-md text-sm" />
+          <label className="block text-xs font-medium text-gray-700 mb-1">Phone *</label>
+          <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10-digit mobile" inputMode="tel" className="w-full px-3 py-2 border rounded-md text-sm" />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-gray-700 mb-1">Email (if no phone)</label>
+          <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="patient@email.com" inputMode="email" className="w-full px-3 py-2 border rounded-md text-sm" />
         </div>
         <div>
           <label className="block text-xs font-medium text-gray-700 mb-1">Time</label>
@@ -246,7 +253,7 @@ function WalkInReserveBox({ userId }: { userId: number }) {
           </div>
         </div>
         <div className="flex items-end">
-          <button type="submit" disabled={loading || !name.trim() || !times.length} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-sm">
+          <button type="submit" disabled={loading || !name.trim() || (!phone.trim() && !email.trim()) || !times.length} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-sm">
             Reserve
           </button>
           <button type="button" onClick={refreshTimes} className="ml-2 px-3 py-2 bg-gray-200 hover:bg-gray-300 text-gray-900 rounded-md text-xs">
