@@ -99,9 +99,12 @@ export default function MobileBottomNavigation({
         return;
       }
       
-      // For production subdomains (e.g., holaamigo.example.com)
+      // For production subdomains (e.g., holaamigo.healtara.com) only.
+      // Never treat deployment hosts (*.vercel.app) as microsite subdomains:
+      // heal-tara-web-....vercel.app must go to HealTara homepage '/', not vercel.app.
       const parts = currentHost.split('.');
-      if (parts.length > 2 && parts[0] !== 'www') {
+      const isDeploymentHost = currentHost.endsWith('.vercel.app') || currentHost.endsWith('.onrender.com');
+      if (!isDeploymentHost && parts.length > 2 && parts[0] !== 'www') {
         // We're on a subdomain, navigate to primary domain
         const primaryDomain = parts.slice(-2).join('.');
         const protocol = window.location.protocol;

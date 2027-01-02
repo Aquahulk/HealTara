@@ -32,7 +32,9 @@ function DoctorHospitalAuthPage() {
           throw new Error('Passwords do not match.');
         }
         const registerRole = role === 'doctor' ? 'DOCTOR' : 'HOSPITAL_ADMIN';
-        await register(email, password, registerRole, name.trim() || undefined);
+        const result: any = await register(email, password, registerRole, name.trim() || undefined);
+        setMessage(result?.message || 'Registration received. Your account is on hold until HealTara admin verifies and approves it. You will be able to log in after approval.');
+        setMode('login');
       }
     } catch (err: any) {
       setMessage(err?.message || 'Request failed. Please check your input.');

@@ -95,10 +95,18 @@ export const authMiddleware = async (req: Request, res: Response, next: NextFunc
     }
     
     // Suspended / deactivated accounts lose access immediately, even
-    // with a previously issued token. PENDING doctors/hospital admins
-    // may still sign in to complete their profile.
+    // with a previously issued token.
     if ((user as any).canLogin === false || (user as any).status === 'SUSPENDED') {
       return res.status(403).json({ message: 'Account is inactive. Please contact support.' });
+    }
+    // Verification hold: doctors/hospital admins have NO access until an
+    // admin approves their registration (status ACTIVE), even with a
+    // token issued before this gate existed.
+    if (['DOCTOR', 'HOSPITAL_ADMIN'].includes((user as any).role) && (user as any).status !== 'ACTIVE') {
+      return res.status(403).json({
+        code: 'ACCOUNT_PENDING_VERIFICATION',
+        message: 'Your account is on hold for verification. HealTara admin will review and approve it; you can log in after approval.',
+      });
     }
     
     // ============================================================================

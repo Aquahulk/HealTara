@@ -30,7 +30,7 @@ interface AuthContextType {
   user: User | null;                                       // Current authenticated user (null if not logged in)
   loading: boolean;                                        // Loading state while checking authentication
   login: (email: string, password: string, requireAdminRole?: boolean) => Promise<void>; // Function to log in user
-  register: (email: string, password: string, role: string, name?: string, phone?: string, firebaseIdToken?: string) => Promise<void>; // Function to register new user
+  register: (email: string, password: string, role: string, name?: string, phone?: string, firebaseIdToken?: string) => Promise<any>; // Function to register new user
   logout: () => void;                                      // Function to log out user
   updateUserFromToken: () => void;                         // Function to update user from stored token
 }
@@ -256,12 +256,18 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       // ============================================================================
       // 🌐 API CALL - Send registration request to backend server
       // ============================================================================
-      await apiClient.register(email, password, role, name, phone, firebaseIdToken);
-      
+      const result: any = await apiClient.register(email, password, role, name, phone, firebaseIdToken);
+
+      // Provider verification hold: doctors/hospital admins are NOT logged
+      // in after registering; access starts only after admin approval.
+      if (result?.status === 'PENDING' || ['DOCTOR', 'HOSPITAL_ADMIN'].includes(role)) {
+        return result;
+      }
       // ============================================================================
       // 🔑 AUTO-LOGIN - Automatically log in user after successful registration
       // ============================================================================
       await login(email, password);
+      return result;
     } catch (error) {
       // ============================================================================
       // ❌ REGISTRATION ERROR - Handle registration failures

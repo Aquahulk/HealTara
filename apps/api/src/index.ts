@@ -772,9 +772,42 @@ app.post('/api/register', async (req: Request, res: Response) => {
       data: { email, password: hashedPassword, role, status: initialStatus },
     });
 
+    // Provider verification hold: create the PENDING profile/hospital now so
+    // admin sees the registration in Pending Verifications immediately.
+    // No login/access until admin approves (enforced in /api/login and
+    // authMiddleware); public listings already require APPROVED + ACTIVE.
+    if (role === 'DOCTOR') {
+      await prisma.doctorProfile.create({
+        data: {
+          userId: newUser.id,
+          specialization: 'General Practice',
+          qualifications: '',
+          experience: 0,
+          clinicName: (typeof name === 'string' && name.trim()) ? name.trim() : `Clinic of ${email.split('@')[0]}`,
+          clinicAddress: 'Not provided',
+          city: '', state: '', phone: typeof phone === 'string' ? phone : '',
+          consultationFee: 0,
+          verificationSubmitted: true,
+          verificationStatus: 'PENDING',
+        },
+      }).catch(() => {});
+    } else if (role === 'HOSPITAL_ADMIN') {
+      await prisma.hospital.create({
+        data: {
+          name: (typeof name === 'string' && name.trim()) ? name.trim() : `Hospital of ${email.split('@')[0]}`,
+          address: '', city: '', state: '', phone: typeof phone === 'string' ? phone : '',
+          adminId: newUser.id, status: 'PENDING',
+          verificationSubmitted: true, verificationStatus: 'PENDING',
+        },
+      }).catch(() => {});
+    }
+    const onHold = initialStatus === 'PENDING';
     res.status(201).json({
-      message: 'User created successfully',
-      user: { id: newUser.id, email: newUser.email, role: newUser.role }
+      message: onHold
+        ? 'Registration received. Your account is on hold until HealTara admin verifies and approves it. You will be able to log in after approval.'
+        : 'User created successfully',
+      status: initialStatus,
+      user: { id: newUser.id, email: newUser.email, role: newUser.role, status: newUser.status }
     });
   } catch (error: any) {
     console.error('❌ REGISTER ERROR:', error);
@@ -820,6 +853,14 @@ app.post('/api/login', async (req: Request, res: Response) => {
     }
     if ((user as any).canLogin === false || user.status === 'SUSPENDED') {
       return res.status(403).json({ message: 'Account is inactive. Please contact support.' });
+    }
+    // Verification hold: doctors/hospital admins get no access until an
+    // admin approves their registration (status ACTIVE).
+    if (['DOCTOR', 'HOSPITAL_ADMIN'].includes(user.role) && user.status !== 'ACTIVE') {
+      return res.status(403).json({
+        code: 'ACCOUNT_PENDING_VERIFICATION',
+        message: 'Your account is on hold for verification. HealTara admin will review and approve it; you can log in after approval.',
+      });
     }
     
     // ============================================================================
@@ -3904,10 +3945,13 @@ app.patch('/api/admin/verifications/hospital/:hospitalId', authMiddleware, admin
   if (!Number.isFinite(hospitalId)) return res.status(400).json({ message: 'Invalid hospitalId' });
   if (!['APPROVE', 'REJECT'].includes(decision)) return res.status(400).json({ message: 'Invalid decision' });
   try {
+    const hospitalRow = await prisma.hospital.findUnique({ where: { id: hospitalId }, select: { adminId: true } });
     if (decision === 'APPROVE') {
       await prisma.hospital.update({ where: { id: hospitalId }, data: { status: 'ACTIVE', verificationStatus: 'APPROVED' } });
+      if (hospitalRow?.adminId) await prisma.user.update({ where: { id: hospitalRow.adminId }, data: { status: 'ACTIVE' } }).catch(() => {});
     } else {
       await prisma.hospital.update({ where: { id: hospitalId }, data: { status: 'SUSPENDED', verificationStatus: 'REJECTED' } });
+      if (hospitalRow?.adminId) await prisma.user.update({ where: { id: hospitalRow.adminId }, data: { status: 'SUSPENDED' } }).catch(() => {});
     }
     // Clear hospital cache so homepage reflects the change immediately
     cachedHospitals = [];

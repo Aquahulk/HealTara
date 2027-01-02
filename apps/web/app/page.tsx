@@ -277,7 +277,8 @@ export default function HomePage() {
   const [activeCategory, setActiveCategory] = useState(0); // index of selected category
   const [isMobile, setIsMobile] = useState(false);
   const [mapCenter, setMapCenter] = useState<{ lat: number; lon: number } | null>(null);
-  const [mapPins, setMapPins] = useState<Array<{ id: number; lat: number; lon: number; title: string; subtitle?: string }>>([]);
+  const [mapPins, setMapPins] = useState<Array<{ id: number; lat: number; lon: number; title: string; subtitle?: string; kind?: 'doctor' | 'hospital'; entityId?: number }>>([]);
+  const [mapCard, setMapCard] = useState<{ type: 'doctor' | 'hospital'; entity: any } | null>(null);
   const [mapLoading, setMapLoading] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
   const mapDoctorsRef = useRef<MapDoctorsHandle>(null);
@@ -342,7 +343,7 @@ export default function HomePage() {
       const data = await resp.json().catch(() => ({} as any));
       const docs = Array.isArray(data?.doctors) ? data.doctors : [];
       setMapCenter({ lat, lon });
-      setMapPins(docs.map((d: any) => ({ id: d.id, lat: Number(d.lat), lon: Number(d.lon), title: d?.profile?.clinicName || d.email?.split('@')[0] || `Doctor ${d.id}`, subtitle: `${d?.profile?.specialization || 'General'} • ${d.distanceKm} km` })));
+      setMapPins(docs.map((d: any) => ({ id: d.id, kind: 'doctor' as const, entityId: d.id, lat: Number(d.lat), lon: Number(d.lon), title: d?.profile?.clinicName || d.email?.split('@')[0] || `Doctor ${d.id}`, subtitle: `${d?.profile?.specialization || 'General'} • ${d.distanceKm} km` })));
     } catch (e: any) { setMapError(e?.message || 'Failed to load nearby doctors'); }
     finally { setMapLoading(false); }
   };
@@ -368,7 +369,7 @@ export default function HomePage() {
 
         if (Number.isFinite(lat) && Number.isFinite(lon)) {
           allPins.push({
-            id: h.id + 100000,
+            id: h.id + 100000, kind: 'hospital' as const, entityId: h.id,
             lat: lat,
             lon: lon,
             title: `🏥 ${h.name || 'Hospital'}`,
@@ -389,7 +390,7 @@ export default function HomePage() {
         const lon = d.doctorProfile?.longitude;
         if (Number.isFinite(lat) && Number.isFinite(lon)) {
           allPins.push({
-            id: d.id,
+            id: d.id, kind: 'doctor' as const, entityId: d.id,
             lat: lat,
             lon: lon,
             title: `Dr. ${(d.email || '').split('@')[0].replace(/[._-]/g,' ').replace(/\d{5,}/g,'').trim()}`,
@@ -420,7 +421,7 @@ export default function HomePage() {
         if (coords) {
           const doctorCount = h._count?.doctors || h.doc_count || 0;
           allPins.push({
-            id: h.id + 100000,
+            id: h.id + 100000, kind: 'hospital' as const, entityId: h.id,
             lat: coords.lat + (Math.random() - 0.5) * 0.003,
             lon: coords.lon + (Math.random() - 0.5) * 0.003,
             title: `🏥 ${h.name || 'Hospital'}`,
@@ -437,7 +438,7 @@ export default function HomePage() {
         const coords = cityCoords.get(dCity);
         if (coords) {
           allPins.push({
-            id: d.id,
+            id: d.id, kind: 'doctor' as const, entityId: d.id,
             lat: coords.lat + (Math.random() - 0.5) * 0.005,
             lon: coords.lon + (Math.random() - 0.5) * 0.005,
             title: `Dr. ${(d.email || '').split('@')[0].replace(/[._-]/g,' ').replace(/\d{5,}/g,'').trim()}`,
@@ -510,7 +511,7 @@ export default function HomePage() {
           const hLon = h.longitude;
           const doctorCount = h._count?.doctors || h.doc_count || 0;
           pins.push({
-            id: h.id + 100000,
+            id: h.id + 100000, kind: 'hospital' as const, entityId: h.id,
             lat: Number.isFinite(hLat) ? hLat : lat + (Math.random() - 0.5) * 0.008,
             lon: Number.isFinite(hLon) ? hLon : lon + (Math.random() - 0.5) * 0.008,
             title: `🏥 ${h.name || 'Hospital'}`,
@@ -527,7 +528,7 @@ export default function HomePage() {
           const dLat = d.doctorProfile?.latitude;
           const dLon = d.doctorProfile?.longitude;
           pins.push({
-            id: d.id,
+            id: d.id, kind: 'doctor' as const, entityId: d.id,
             lat: Number.isFinite(dLat) ? dLat : lat + (Math.random() - 0.5) * 0.01,
             lon: Number.isFinite(dLon) ? dLon : lon + (Math.random() - 0.5) * 0.01,
             title: `Dr. ${(d.email || '').split('@')[0].replace(/[._-]/g,' ').replace(/\d{5,}/g,'').trim()}`,
@@ -543,7 +544,7 @@ export default function HomePage() {
         const nearbyDocs = Array.isArray(data?.doctors) ? data.doctors : [];
         nearbyDocs.forEach((d: any) => {
           if (!pins.find(p => p.id === d.id)) {
-            pins.push({ id: d.id, lat: Number(d.lat), lon: Number(d.lon), title: d?.profile?.clinicName || `Doctor ${d.id}`, subtitle: `${d?.profile?.specialization || 'General'} • ${d.distanceKm}km` });
+            pins.push({ id: d.id, kind: 'doctor' as const, entityId: d.id, lat: Number(d.lat), lon: Number(d.lon), title: d?.profile?.clinicName || `Doctor ${d.id}`, subtitle: `${d?.profile?.specialization || 'General'} • ${d.distanceKm}km` });
           }
         });
       } catch {} // Non-critical
@@ -646,6 +647,70 @@ export default function HomePage() {
     const interval = setInterval(() => setCurrentTestimonial((p) => (p + 1) % testimonials.length), 5000);
     return () => clearInterval(interval);
   }, []);
+
+
+  // Map pin click -> that hospital/doctor card opens below the map.
+  const handleMapPinClick = (pin: any) => {
+    const isHospital = pin.kind === 'hospital' || pin.id >= 100000 || String(pin.title || '').startsWith('🏥');
+    const entityId = pin.entityId ?? (isHospital ? pin.id - 100000 : pin.id);
+    const entity = isHospital
+      ? hospitals.find((h: any) => h.id === entityId)
+      : doctors.find((d: any) => d.id === entityId);
+    if (entity) setMapCard({ type: isHospital ? 'hospital' : 'doctor', entity });
+    else setMapCard({ type: isHospital ? 'hospital' : 'doctor', entity: { id: entityId, name: String(pin.title || '').replace(/^🏥\s*/, ''), _pinOnly: true } });
+  };
+
+  const renderMapCard = () => {
+    if (!mapCard) return null;
+    const e: any = mapCard.entity;
+    const isHospital = mapCard.type === 'hospital';
+    const name = isHospital ? (e.name || 'Hospital')
+      : `Dr. ${e.name || (e.email || '').split('@')[0].replace(/[._-]/g, ' ').replace(/\d{5,}/g, '').trim() || 'Doctor'}`;
+    const sub = isHospital
+      ? [e.type || 'Multi-Specialty', [e.city, e.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ')
+      : [e.doctorProfile?.specialization || 'General', e.hospital?.name || e.doctorProfile?.clinicName, e.doctorProfile?.city].filter(Boolean).join(' · ');
+    const rating = e.rating ?? e.averageRating;
+    const reviews = e.totalReviews ?? e._count?.reviews ?? e.reviewCount;
+    return (
+      <div className="relative mt-2 rounded-2xl border border-teal-100 bg-white p-3 shadow-lg ring-1 ring-black/5" role="region" aria-label={`${name} card`}>
+        <button onClick={() => setMapCard(null)} aria-label="Close card"
+          className="absolute right-2 top-2 rounded-full bg-gray-100 p-1 text-gray-500 hover:bg-gray-200">
+          <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" /></svg>
+        </button>
+        <div className="flex items-start gap-3 pr-6">
+          <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-lg text-white ${isHospital ? 'bg-gradient-to-br from-indigo-500 to-violet-600' : 'bg-gradient-to-br from-emerald-500 to-teal-600'}`}>
+            {isHospital ? '🏥' : name.replace(/^Dr\.\s*/, '').charAt(0).toUpperCase()}
+          </div>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-bold text-gray-900">{name}</p>
+            <p className="truncate text-xs text-gray-500">{sub}</p>
+            <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] font-semibold">
+              {rating ? <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-700">★ {Number(rating).toFixed(1)}{reviews ? ` · ${reviews} reviews` : ''}</span> : null}
+              {isHospital && (e._count?.doctors ?? e.doc_count) ? <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-indigo-700">{e._count?.doctors ?? e.doc_count} Doctors</span> : null}
+              {!isHospital && e.doctorProfile?.consultationFee ? <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">₹{e.doctorProfile.consultationFee} fee</span> : null}
+              {!isHospital && e.doctorProfile?.experience ? <span className="rounded-full bg-gray-100 px-2 py-0.5 text-gray-600">{e.doctorProfile.experience} yrs exp</span> : null}
+            </div>
+          </div>
+        </div>
+        <div className="mt-3 flex gap-2">
+          {isHospital ? (
+            <>
+              <button onClick={() => { setSelectedEntity(e); setSelectedEntityType('hospital'); }}
+                className="flex-1 rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 py-2 text-xs font-bold text-white shadow active:scale-[0.98]">Visit Hospital</button>
+              <a href={`/site/${e.subdomain || e.id}`} className="flex-1 rounded-xl bg-indigo-50 py-2 text-center text-xs font-bold text-indigo-700 ring-1 ring-indigo-200">Hospital Website</a>
+            </>
+          ) : (
+            <>
+              <button onClick={() => handleBookAppointment(e)}
+                className="flex-1 rounded-xl bg-gradient-to-r from-emerald-500 to-blue-600 py-2 text-xs font-bold text-white shadow active:scale-[0.98]">Book Appointment</button>
+              <button onClick={() => selectDoctor(e)}
+                className="flex-1 rounded-xl bg-teal-50 py-2 text-xs font-bold text-teal-700 ring-1 ring-teal-200">View Profile</button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   const handleBookAppointment = (doctor: any) => { setSelectedDoctor(doctor); setShowAppointmentModal(true); };
 
@@ -759,7 +824,7 @@ export default function HomePage() {
 
         {/* ── FIXED MAP PANEL — right side, full viewport height ── */}
         {showMap && (
-        <div className="hidden lg:flex fixed right-0 top-[64px] w-[380px] z-30 flex-col bg-white/95 backdrop-blur-md border-l border-gray-100 shadow-2xl overflow-hidden transition-all duration-500 ease-in-out" style={{ height: `${mapHeight}px` }}>
+        <div className="hidden lg:flex fixed right-0 top-[64px] w-[380px] z-30 flex-col bg-white/95 backdrop-blur-md border-l border-gray-100 shadow-2xl overflow-hidden transition-all duration-500 ease-in-out" style={{ height: `${mapCard ? mapHeight + 190 : mapHeight}px`, maxHeight: 'calc(100dvh - 72px)' }}>
           {/* Header */}
           <div className="px-4 pt-3 pb-2 border-b border-gray-100 flex-shrink-0 bg-gradient-to-r from-emerald-50/80 to-blue-50/80">
             <div className="flex items-center justify-between">
@@ -785,7 +850,7 @@ export default function HomePage() {
             {mapError && <div className="text-xs text-red-500 mb-1 px-1 bg-red-50 rounded py-1">{mapError}</div>}
             {mapCenter ? (
               <div className="h-full rounded-xl overflow-hidden shadow-md ring-1 ring-black/5">
-                <MapDoctors ref={mapDoctorsRef} center={mapCenter} pins={mapPins} height={innerMapHeight} />
+                <MapDoctors ref={mapDoctorsRef} center={mapCenter} pins={mapPins} height={innerMapHeight} onPinClick={handleMapPinClick} />
               </div>
             ) : (
               <div className="h-full flex flex-col items-center justify-center bg-gradient-to-br from-slate-50 to-blue-50 rounded-xl border border-dashed border-gray-200 text-center px-4">
@@ -797,6 +862,8 @@ export default function HomePage() {
               </div>
             )}
           </div>
+
+          {mapCard && <div className="px-3 flex-shrink-0 overflow-y-auto">{renderMapCard()}</div>}
 
           {/* City search */}
           <div className="px-3 pb-3 pt-1.5 flex-shrink-0">
@@ -850,7 +917,7 @@ export default function HomePage() {
             {mapError && <p className="text-xs text-red-500 mb-2 bg-red-50 px-2 py-1 rounded">{mapError}</p>}
             {mapCenter ? (
               <div className="h-[240px] rounded-xl overflow-hidden shadow-md ring-1 ring-black/5">
-                <MapDoctors center={mapCenter} pins={mapPins} height={240} />
+                <MapDoctors center={mapCenter} pins={mapPins} height={240} onPinClick={handleMapPinClick} />
               </div>
             ) : (
               <div className="h-[140px] flex flex-col items-center justify-center bg-gradient-to-br from-slate-50 to-blue-50 rounded-xl border border-dashed border-gray-200 text-center">
@@ -860,6 +927,7 @@ export default function HomePage() {
                 <p className="text-xs font-medium text-gray-500">Tap "Locate Me" to find nearby doctors</p>
               </div>
             )}
+            {renderMapCard()}
             {/* City search */}
             <div className="flex gap-2 mt-3">
               <input type="text" value={selectedCity} onChange={(e) => setSelectedCity(e.target.value)}

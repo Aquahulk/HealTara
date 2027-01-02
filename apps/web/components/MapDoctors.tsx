@@ -8,6 +8,8 @@ type DoctorPin = {
   lon: number;
   title: string;
   subtitle?: string;
+  kind?: 'doctor' | 'hospital';
+  entityId?: number;
 };
 
 export interface MapDoctorsHandle {
@@ -212,7 +214,7 @@ const MapDoctors = forwardRef<MapDoctorsHandle, {
       const allMarkers: any[] = [];
       pins.forEach((p) => {
         if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon)) return;
-        const isHospital = p.title.startsWith('🏥');
+        const isHospital = p.kind === 'hospital' || p.title.startsWith('🏥');
         const cleanTitle = p.title.replace(/^🏥\s*/, '');
         const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
