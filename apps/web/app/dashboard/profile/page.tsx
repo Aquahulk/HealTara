@@ -99,10 +99,15 @@ export default function DoctorProfilePage() {
   if (user?.role === 'PATIENT') {
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50">
-        <Header />
+        {/* <Header /> — duplicate: AppShell already renders global Header (double logo/overlap fix) */}
         <DesktopSidebar />
         <div className="py-8 px-4 sm:px-6 lg:px-8 md:ml-[var(--sidebar-width,14rem)]">
           <div className="max-w-3xl mx-auto rounded-2xl bg-white shadow-lg">
+            <nav aria-label="Profile sections" className="flex flex-wrap gap-2 border-b border-gray-100 p-4">
+              <a href="/dashboard/profile" className="rounded-full bg-teal-600 px-4 py-2 text-sm font-bold text-white">My Profile</a>
+              <a href="/dashboard/family" className="rounded-full border border-teal-200 bg-teal-50 px-4 py-2 text-sm font-bold text-teal-800">👨‍👩‍👧 Family Members</a>
+              <a href="/dashboard/family?tab=records" className="rounded-full border border-teal-200 bg-teal-50 px-4 py-2 text-sm font-bold text-teal-800">🗂️ Medical Records</a>
+            </nav>
             <PatientProfileForm />
             <div className="border-t border-gray-100">
               <FamilyRecordsSection />
@@ -124,7 +129,7 @@ export default function DoctorProfilePage() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50">
-      <Header />
+      {/* <Header /> — duplicate global header removed */}
       <DesktopSidebar />
       <div className="py-8 px-4 sm:px-6 lg:px-8 md:ml-[var(--sidebar-width,14rem)]">
       <div className="max-w-5xl mx-auto">

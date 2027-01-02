@@ -1239,17 +1239,29 @@ class ApiClient {
   }
   async uploadMedicalRecord(form: FormData): Promise<any> {
     // Multipart: do not set Content-Type (browser adds the boundary).
+    // Refresh token from storage: login may have happened after this client
+    // was constructed, which previously made Save appear to do nothing.
+    this.token = this.getStoredToken() || this.token;
     const headers: any = {};
     if (this.token) headers.Authorization = `Bearer ${this.token}`;
-    const resp = await fetch(`${this.baseURL}/api/patient/records`, { method: 'POST', headers, body: form, cache: 'no-store' });
+    let resp: Response;
+    try {
+      resp = await fetch(`${this.baseURL}/api/patient/records`, {
+        method: 'POST', headers, body: form, cache: 'no-store',
+        signal: (typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal) ? (AbortSignal as any).timeout(60000) : undefined,
+      });
+    } catch (e: any) {
+      throw new Error(e?.name === 'TimeoutError' ? 'Upload timed out. Please check your connection and try again.' : 'Could not reach the server. Please check your connection and try again.');
+    }
     const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data?.message || 'Upload failed');
+    if (!resp.ok) throw new Error(resp.status === 401 ? 'Your session has expired. Please log in again, then save the record.' : (data?.message || 'Upload failed'));
     return data?.data;
   }
   async deleteMedicalRecord(id: number): Promise<any> {
     return this.request(`/api/patient/records/${id}`, { method: 'DELETE' });
   }
   async downloadMedicalRecord(id: number, fileName?: string): Promise<void> {
+    this.token = this.getStoredToken() || this.token;
     const headers: any = {};
     if (this.token) headers.Authorization = `Bearer ${this.token}`;
     const resp = await fetch(`${this.baseURL}/api/patient/records/${id}/download`, { headers, cache: 'no-store' });

@@ -119,7 +119,7 @@ describe('Mobile Utils - Touch Utilities', () => {
     it('enables momentum scrolling on element', () => {
       const element = document.createElement('div')
       enableMomentumScrolling(element)
-      expect(element.style.webkitOverflowScrolling).toBe('touch')
+      expect((element.style as any).webkitOverflowScrolling).toBe('touch')
       expect(element.style.overflowY).toBe('auto')
     })
   })

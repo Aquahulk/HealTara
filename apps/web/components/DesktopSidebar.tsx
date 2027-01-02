@@ -121,6 +121,8 @@ function DesktopSidebarInner({ className = "", onCollapseChange }: DesktopSideba
       { href: "/doctors", icon: Stethoscope, label: "Doctors", protected: false, section: "main" },
       { href: "/hospitals", icon: Building2, label: "Hospitals", protected: false, section: "main" },
       { href: "/dashboard/profile", icon: User, label: "Profile", protected: true, section: "main" },
+      { href: "/dashboard/family", icon: Users, label: "Family Members", protected: true, section: "main" },
+      { href: "/dashboard/family?tab=records", icon: ClipboardList, label: "Medical Records", protected: true, section: "main" },
     ];
   };
 
@@ -158,6 +160,7 @@ function DesktopSidebarInner({ className = "", onCollapseChange }: DesktopSideba
       const tab = new URLSearchParams(href.split('?')[1]).get('tab');
       return searchParams?.get('tab') === tab;
     }
+    if (href.includes('?')) { const [p,q]=href.split('?'); const tab=new URLSearchParams(q).get('tab'); return pathname===p && searchParams?.get('tab')===tab; }
     return pathname === href || pathname?.startsWith(href + "/");
   };
 
@@ -176,11 +179,12 @@ function DesktopSidebarInner({ className = "", onCollapseChange }: DesktopSideba
 {isExpanded ? <ChevronLeft className="w-4 h-4 text-white/70 group-hover:text-white transition" /> : <ChevronRight className="w-4 h-4 text-white/70 group-hover:text-white transition" />}
       </button>
 
-      {/* Brand logo (new HT mark; sidebar previously had no logo) */}
+      {/* One clean logo only: header keeps the HT logo; sidebar logo removed
+          to avoid double HT logo + overlap (old code preserved below).
       <a href="/" className="flex items-center justify-center gap-2 px-2 pt-3 pb-1" aria-label="HealTara home">
         <img src="/logo-dark.svg" alt="HealTara" width={47} height={32} decoding="async" className="h-8 w-auto object-contain" />
         {isExpanded && <span className="hidden lg:block text-white font-bold">HealTara</span>}
-      </a>
+      </a> */}
 
       {/* Nav */}
       <nav className="flex-1 overflow-y-auto py-2 scrollbar-hide">

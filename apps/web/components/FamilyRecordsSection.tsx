@@ -24,11 +24,15 @@ const fmtSize = (n?: number | null) =>
 const inputCls = "w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500";
 const labelCls = "block text-sm font-medium text-gray-700 mb-1";
 
-export default function FamilyRecordsSection() {
+export default function FamilyRecordsSection({ mode = "all" }: { mode?: "all" | "family" | "records" }) {
   const [family, setFamily] = useState<any[]>([]);
   const [records, setRecords] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
+  const [messageKind, setMessageKind] = useState<"success"|"error"|"info">("info");
+  const [uploading, setUploading] = useState(false);
+  const [fileInputKey, setFileInputKey] = useState(0);
+  const showMessage=(m:string,k:"success"|"error"|"info"="info")=>{setMessage(m);setMessageKind(k);};
   const [busy, setBusy] = useState(false);
 
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -107,10 +111,10 @@ export default function FamilyRecordsSection() {
 
   async function uploadRecord(e: React.FormEvent) {
     e.preventDefault();
-    if (!record.title.trim()) { setMessage("Please give the record a title, e.g. Blood test report."); return; }
-    if (!file) { setMessage("Please choose a PDF or image file (max 5 MB)."); return; }
-    if (file.size > 5 * 1024 * 1024) { setMessage("File must be 5 MB or smaller."); return; }
-    setBusy(true); setMessage("");
+    if (!record.title.trim()) { showMessage("Please give the record a title, e.g. Blood test report.","error"); return; }
+    if (!file) { showMessage("Please choose a PDF or image file (max 5 MB).","error"); return; }
+    if (file.size > 5 * 1024 * 1024) { showMessage(`File is ${(file.size/1024/1024).toFixed(1)} MB — please choose a file 5 MB or smaller.`,"error"); return; }
+    setBusy(true); setUploading(true); showMessage("Uploading your record securely…","info");
     try {
       const form = new FormData();
       form.append("file", file);
@@ -119,14 +123,15 @@ export default function FamilyRecordsSection() {
       if (record.familyMemberId) form.append("familyMemberId", record.familyMemberId);
       if (record.recordDate) form.append("recordDate", record.recordDate);
       if (record.notes.trim()) form.append("notes", record.notes.trim());
-      await apiClient.uploadMedicalRecord(form);
+      const saved = await apiClient.uploadMedicalRecord(form); if (saved) setRecords((prev:any[])=>[saved,...prev.filter((x:any)=>x.id!==saved.id)]);
       setRecord({ title: "", recordType: "LAB_REPORT", familyMemberId: "", recordDate: "", notes: "" });
-      setFile(null);
-      setMessage("Record saved privately in your vault.");
+      setFile(null); setFileInputKey(k=>k+1);
+      showMessage("✅ Record saved privately in your vault. It is shown in your records list above.","success");
       await load();
+      document.getElementById("medical-records-list")?.scrollIntoView({behavior:"smooth",block:"start"});
     } catch (err: any) {
-      setMessage(err?.message || "Could not upload record.");
-    } finally { setBusy(false); }
+      showMessage(err?.message || "Could not upload record. Please check your connection and try again.","error");
+    } finally { setBusy(false); setUploading(false); }
   }
 
   async function removeRecord(r: any) {
@@ -145,8 +150,9 @@ export default function FamilyRecordsSection() {
 
   return (
     <div className="mx-auto max-w-2xl p-4 sm:p-6">
-      {message && <p role="status" className="mb-4 rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-800">{message}</p>}
+      {message && <p role="status" aria-live="polite" className={`sticky top-20 z-20 mb-4 rounded-lg border px-3 py-2.5 text-sm font-semibold shadow-sm ${messageKind==="success"?"border-emerald-200 bg-emerald-50 text-emerald-900":messageKind==="error"?"border-red-200 bg-red-50 text-red-900":"border-teal-200 bg-teal-50 text-teal-900"}`}>{message}</p>}
 
+      {mode !== "records" && (<>
       {/* ---------- Family members ---------- */}
       <h2 className="text-xl font-bold text-gray-900">Family Members</h2>
       <p className="mt-1 text-sm text-gray-600">
@@ -227,6 +233,8 @@ export default function FamilyRecordsSection() {
         </div>
       </form>
 
+      </>)}
+      {mode !== "family" && (<>
       {/* ---------- Medical records vault ---------- */}
       <h2 className="mt-10 text-xl font-bold text-gray-900">Medical Records</h2>
       <p className="mt-1 text-sm text-gray-600">
@@ -235,7 +243,7 @@ export default function FamilyRecordsSection() {
       </p>
 
       {records.length > 0 ? (
-        <ul className="mt-4 space-y-3">
+        <ul id="medical-records-list" className="mt-4 space-y-3 scroll-mt-24">
           {records.map((r) => (
             <li key={r.id} className="flex items-start justify-between gap-3 rounded-xl border border-gray-200 p-4">
               <div>
@@ -263,7 +271,7 @@ export default function FamilyRecordsSection() {
           ))}
         </ul>
       ) : (
-        <p className="mt-4 rounded-xl bg-gray-50 p-4 text-sm text-gray-600">
+        <p id="medical-records-list" className="mt-4 rounded-xl bg-gray-50 p-4 text-sm text-gray-600 scroll-mt-24">
           No records yet. Upload your first report below so it is handy at every visit.
         </p>
       )}
@@ -285,16 +293,18 @@ export default function FamilyRecordsSection() {
           <div><label className={labelCls} htmlFor="mr-date">Record date</label>
             <input id="mr-date" type="date" className={inputCls} value={record.recordDate} onChange={setR("recordDate")} /></div>
           <div className="sm:col-span-2"><label className={labelCls} htmlFor="mr-file">File (PDF or image, max 5 MB) *</label>
-            <input id="mr-file" type="file" accept=".pdf,image/png,image/jpeg,image/webp" className={inputCls}
-              onChange={(e) => setFile(e.target.files?.[0] || null)} required /></div>
+            <input key={fileInputKey} id="mr-file" type="file" accept=".pdf,image/png,image/jpeg,image/webp" className={inputCls}
+              onChange={(e) => { const f=e.target.files?.[0]||null; setFile(f); if(f && f.size>5*1024*1024) showMessage(`File is ${(f.size/1024/1024).toFixed(1)} MB — please choose a file 5 MB or smaller.`,"error"); else if(f) showMessage(`Selected: ${f.name} (${fmtSize(f.size)}). Tap Save to my vault.`,"info"); }} required /></div>
           <div className="sm:col-span-2"><label className={labelCls} htmlFor="mr-notes">Notes</label>
             <textarea id="mr-notes" className={inputCls} value={record.notes} onChange={setR("notes")} rows={2} placeholder="Optional note for yourself" /></div>
         </div>
-        <button type="submit" disabled={busy}
+        <button type="submit" disabled={busy || uploading} aria-busy={uploading}
           className="mt-4 rounded-xl bg-teal-600 px-6 py-2.5 font-semibold text-white hover:bg-teal-700 disabled:opacity-60">
-          {busy ? "Uploading…" : "Save to my vault"}
+          {uploading ? "Uploading… please wait" : "Save to my vault"}
         </button>
+        {message && <p role="status" aria-live="polite" className={`mt-3 rounded-lg border px-3 py-2.5 text-sm font-semibold ${messageKind==="success"?"border-emerald-200 bg-emerald-50 text-emerald-900":messageKind==="error"?"border-red-200 bg-red-50 text-red-900":"border-teal-200 bg-teal-50 text-teal-900"}`}>{message}</p>}
       </form>
+      </>)}
     </div>
   );
 }

@@ -27,7 +27,7 @@ interface DoctorOyoCardProps {
   onCardClick?: () => void;
 }
 
-export default function DoctorOyoCard({ doctor, onBookAppointment, searchQuery, openRichOnTap = true, onCardClick }: DoctorOyoCardProps) {
+export default function DoctorOyoCard({ doctor, onBookAppointment, searchQuery, openRichOnTap = false, onCardClick }: DoctorOyoCardProps) {
   const [richOpen, setRichOpen] = useState(false);
   const [rating, setRating] = useState<{ averageRating: number; totalReviews: number; ratingDistribution?: Record<string, number> } | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -317,7 +317,7 @@ export default function DoctorOyoCard({ doctor, onBookAppointment, searchQuery, 
 // }
 //
 // // OYO-style horizontal listing card: image left, details middle, price/actions right
-// export default function DoctorOyoCard({ doctor, onBookAppointment, searchQuery, openRichOnTap = true, onCardClick }: DoctorOyoCardProps) {
+// export default function DoctorOyoCard({ doctor, onBookAppointment, searchQuery, openRichOnTap = false, onCardClick }: DoctorOyoCardProps) {
 //   const router = useRouter();
 //   const profile = doctor.doctorProfile;
 //   const emailName = (doctor?.email || "").split("@")[0];

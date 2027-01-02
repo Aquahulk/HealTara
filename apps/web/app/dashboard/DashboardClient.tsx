@@ -562,7 +562,7 @@ function AnalyticsTab({ appointments, stats, doctorProfile, user }: {
             <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} />
             <RechartsTooltip 
               contentStyle={{ borderRadius: '8px', border: '1px solid #e5e7eb' }}
-              labelFormatter={(value) => new Date(value).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
+              labelFormatter={(value) => new Date(String(value)).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
             />
             <Area 
               type="monotone" 

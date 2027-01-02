@@ -97,8 +97,8 @@ export default function EntityInfoPopup({ entity, type, onClose, onBook, top = 6
       key={`${type}-${entity.id}`}
       role="dialog" aria-modal="false"
       aria-label={`${isDoctor ? "Dr. " : ""}${name} details`}
-      className="fixed right-0 z-50 flex w-full flex-col overflow-hidden border-l border-slate-200 bg-white text-slate-900 shadow-2xl sm:w-[440px] lg:w-[31vw]"
-      style={{ top: 0, height: "100dvh", paddingTop: top }}
+      className="fixed inset-0 z-[70] flex w-full flex-col overflow-hidden border-l border-slate-200 bg-white text-slate-900 shadow-2xl sm:left-auto sm:w-[440px] lg:top-16 lg:w-[31vw]"
+      style={{ height: "100dvh" }}
     >
       {/* Header */}
       <div className="relative shrink-0 bg-slate-900 px-5 pb-5 pt-4 text-white">

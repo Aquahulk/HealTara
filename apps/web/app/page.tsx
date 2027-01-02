@@ -726,7 +726,7 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen bg-white overflow-x-hidden">
-      <Header />
+      {/* <Header /> — duplicate: AppShell renders global Header; removing fixes double HT logo/sidebar overlap */}
       <DesktopSidebar />
 
       <main className="overflow-x-hidden transition-all duration-300 md:ml-[var(--sidebar-width,5rem)]">

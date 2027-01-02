@@ -7,9 +7,10 @@ import { useAuth } from '@/context/AuthContext';
 import { apiClient, Doctor } from '@/lib/api';
 import DoctorOyoCard from '@/components/DoctorOyoCard';
 import BookAppointmentModal from '@/components/BookAppointmentModal';
-import Header from '@/components/Header';
+// import Header from '@/components/Header'; // duplicate global header removed (double logo)
 import MobileBottomNavigation from '@/components/MobileBottomNavigation';
 import DesktopSidebar from '@/components/DesktopSidebar';
+import EntityInfoPopup from '@/components/EntityInfoPopup';
 import SearchBar from '@/components/SearchBar';
 import { Clock } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -45,6 +46,7 @@ function DoctorsPageContent({ initialDoctors = [] }: { initialDoctors?: Doctor[]
   const [hasMore, setHasMore] = useState(true);
   const [showBookingModal, setShowBookingModal] = useState(false);
   const [selectedDoctor, setSelectedDoctor] = useState<Doctor | null>(null);
+  const [panelDoctor, setPanelDoctor] = useState<any>(null);
   // Suggested specializations/phrases from backend
   const [suggestions, setSuggestions] = useState<string[]>([]);
 
@@ -162,7 +164,7 @@ function DoctorsPageContent({ initialDoctors = [] }: { initialDoctors?: Doctor[]
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-indigo-50/20">
-      <Header />
+      {/* <Header /> duplicate global header removed */}
       <DesktopSidebar />
       
       <div className="w-full px-4 sm:px-6 lg:px-8 py-6 md:py-8 md:ml-[var(--sidebar-width,16rem)] lg:mr-[390px] transition-all duration-300">
@@ -205,6 +207,8 @@ function DoctorsPageContent({ initialDoctors = [] }: { initialDoctors?: Doctor[]
                 <DoctorOyoCard
                   key={doctor.id}
                   doctor={doctor}
+                  openRichOnTap={false}
+                  onCardClick={() => { if (panelDoctor?.id !== doctor.id) setPanelDoctor(doctor); }}
                   onBookAppointment={() => handleBookAppointment(doctor)}
                   searchQuery={searchQuery}
                 />
@@ -222,7 +226,7 @@ function DoctorsPageContent({ initialDoctors = [] }: { initialDoctors?: Doctor[]
           </div>
 
           {/* Right: Map Sidebar (fixed top-right, hidden on mobile) */}
-          <div className="hidden lg:block">
+          {!panelDoctor && (<div className="hidden lg:block">
             <MapSidebar
               variant="doctors"
               title="Doctors Near You"
@@ -238,9 +242,14 @@ function DoctorsPageContent({ initialDoctors = [] }: { initialDoctors?: Doctor[]
                   extra: { fee: d.doctorProfile?.consultationFee, experience: d.doctorProfile?.experience, slug: d.doctorProfile?.slug, city: d.doctorProfile?.city },
                 }))}
             />
-          </div>
+          </div>)}
         </div>
       </div>
+
+      {/* Desktop: ONLY right panel. Mobile: full-screen sheet over page. No left/center popup. */}
+      <EntityInfoPopup entity={panelDoctor} type={panelDoctor ? 'doctor' : null} top={64}
+        onClose={() => setPanelDoctor(null)}
+        onBook={(doctor:any) => { setSelectedDoctor(doctor); setShowBookingModal(true); }} />
 
       {/* Booking Modal */}
       {showBookingModal && selectedDoctor && (
