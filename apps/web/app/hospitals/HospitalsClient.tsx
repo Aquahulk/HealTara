@@ -13,6 +13,10 @@ import { EnhancedRatingDisplay } from '@/components/SimpleRatingDisplay';
 import HorizontalHospitalScroll from '@/components/HorizontalHospitalScroll';
 import SaveButton from '@/components/SaveButton';
 import { apiClient } from '@/lib/api';
+import HospitalInstantBook from '@/components/HospitalInstantBook';
+import BookAppointmentModal from '@/components/BookAppointmentModal';
+import { useAuth } from '@/context/AuthContext';
+import { Zap } from 'lucide-react';
 import MobileBottomNavigation from '@/components/MobileBottomNavigation';
 import DesktopSidebar from '@/components/DesktopSidebar';
 import SearchBar from '@/components/SearchBar';
@@ -35,6 +39,9 @@ function HospitalsPageContent({ initialHospitals = [] }: { initialHospitals?: an
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [cityFilter, setCityFilter] = useState<string>('');
   const [showMobileMap, setShowMobileMap] = useState<boolean>(false);
+  const [instantBookHospital, setInstantBookHospital] = useState<any>(null);
+  const [selectedDoctor, setSelectedDoctor] = useState<any>(null);
+  const { user } = useAuth();
 
   useEffect(() => { try { const c = localStorage.getItem('ht_hospitals_cache'); if (c) { const d = JSON.parse(c); if (Array.isArray(d) && d.length) { setHospitals(d); setFilteredHospitals(d); setLoading(false); } } } catch {} const t=setTimeout(()=>setLoading(false),8000); return ()=>clearTimeout(t); }, []);
   useEffect(() => {
@@ -293,8 +300,12 @@ function HospitalsPageContent({ initialHospitals = [] }: { initialHospitals?: an
                                 } catch {}
                               }}
                             >
-                              Visit Website
+                              Visit
                             </a>
+                            <button onClick={() => setInstantBookHospital(h)}
+                              className="flex-1 text-center bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold py-3 rounded-lg transition-all min-h-[44px] flex items-center justify-center touch-manipulation shadow active:scale-[0.98]">
+                              <Zap className="w-4 h-4 mr-1" />Book Instantly
+                            </button>
                           </div>
                         </div>
                       );
@@ -356,6 +367,16 @@ function HospitalsPageContent({ initialHospitals = [] }: { initialHospitals?: an
         </div>
       </div>
       
+      {instantBookHospital && (
+        <HospitalInstantBook hospital={instantBookHospital} onClose={() => setInstantBookHospital(null)}
+          onPickDoctor={(d) => { setInstantBookHospital(null); setSelectedDoctor(d); }} />
+      )}
+      {selectedDoctor && (
+        <BookAppointmentModal open onClose={() => setSelectedDoctor(null)} doctor={selectedDoctor}
+          doctorId={selectedDoctor.id} doctorName={`Dr. ${(selectedDoctor.name || selectedDoctor.email.split('@')[0])}`}
+          onSubmit={async (appointmentData: any) => { if (appointmentData.time) { await apiClient.bookAppointment({ ...appointmentData, time: appointmentData.time }); setSelectedDoctor(null); } }}
+          patientLoggedIn={!!user} patientRole={user?.role} />
+      )}
       <MobileBottomNavigation />
     </>
   );

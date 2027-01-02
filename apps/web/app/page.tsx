@@ -62,6 +62,7 @@ import SaveButton from '@/components/SaveButton';
 import EntityInfoPopup from '@/components/EntityInfoPopup';
 import MiniSearch from '@/components/MiniSearch';
 import DoctorOyoCard from '@/components/DoctorOyoCard';
+import HospitalInstantBook from '@/components/HospitalInstantBook';
 import { onAppointmentUpdates, onSlotUpdates } from '@/lib/realtime';
 
 // Icon mapping
@@ -272,6 +273,7 @@ export default function HomePage() {
   const [selectedTimeSlot, setSelectedTimeSlot] = useState('');
   const [selectedEntity, setSelectedEntity] = useState<any>(null);
   const [selectedEntityType, setSelectedEntityType] = useState<'doctor' | 'hospital' | null>(null);
+  const [instantBookHospital, setInstantBookHospital] = useState<any>(null);
   const [currentTestimonial, setCurrentTestimonial] = useState(0);
   const [activeGrid, setActiveGrid] = useState<'doctors' | 'hospitals' | 'coming-soon'>('hospitals');
   const [activeCategory, setActiveCategory] = useState(0); // index of selected category
@@ -697,7 +699,7 @@ export default function HomePage() {
             <>
               <button onClick={() => { setSelectedEntity(e); setSelectedEntityType('hospital'); }}
                 className="flex-1 rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 py-2 text-xs font-bold text-white shadow active:scale-[0.98]">Visit Hospital</button>
-              <a href={`/site/${e.subdomain || e.id}`} className="flex-1 rounded-xl bg-indigo-50 py-2 text-center text-xs font-bold text-indigo-700 ring-1 ring-indigo-200">Hospital Website</a>
+              <button onClick={() => setInstantBookHospital(e)} className="flex-1 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 py-2 text-xs font-bold text-white shadow active:scale-[0.98]">⚡ Book Instantly</button>
             </>
           ) : (
             <>
@@ -1270,9 +1272,10 @@ export default function HomePage() {
                               <EnhancedRatingDisplay entityType="hospital" entityId={String(hospital.id)} size="sm" />
                             </div>
 
-                            {/* Visit button */}
+                            {/* Visit + Book Instantly */}
+                            <div className="flex gap-2">
                             <a href={`/hospital-site/${hospital.id}`}
-                              className="block w-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white font-semibold py-2 px-4 rounded-lg transition-all text-center text-xs flex items-center justify-center shadow"
+                              className="flex-1 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white font-semibold py-2 px-3 rounded-lg transition-all text-center text-xs flex items-center justify-center shadow"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 try {
@@ -1285,8 +1288,13 @@ export default function HomePage() {
                                   router.push(`/hospital-site/${hospital.id}`);
                                 } catch { router.push(`/hospital-site/${hospital.id}`); }
                               }}>
-                              <ArrowRight className="w-3.5 h-3.5 mr-1.5" />Visit Hospital
+                              <ArrowRight className="w-3.5 h-3.5 mr-1" />Visit
                             </a>
+                            <button onClick={(e) => { e.stopPropagation(); setInstantBookHospital(hospital); }}
+                              className="flex-1 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold py-2 px-3 rounded-lg transition-all text-center text-xs flex items-center justify-center shadow active:scale-[0.98]">
+                              <Zap className="w-3.5 h-3.5 mr-1" />Book Instantly
+                            </button>
+                            </div>
                           </div>
                         </div>
                       </motion.div>
@@ -1581,6 +1589,10 @@ export default function HomePage() {
         </div>
       </footer>
 
+      {instantBookHospital && (
+        <HospitalInstantBook hospital={instantBookHospital} onClose={() => setInstantBookHospital(null)}
+          onPickDoctor={(d) => { setInstantBookHospital(null); handleBookAppointment(d); }} />
+      )}
       {/* Booking Modal */}
       {showAppointmentModal && selectedDoctor && (
         <BookAppointmentModal
