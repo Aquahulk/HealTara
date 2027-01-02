@@ -49,12 +49,9 @@ export default function DoctorBookingCTA({ doctorId, clinicName, className, labe
       setPrefetchDate(date);
       const key = `${doctorId}:${date}`;
       const storageKey = `slots_${key}`;
-      const [combined, insights] = await Promise.all([
-        apiClient.getSlotsAndAvailability({ doctorId, date }).catch(() => null),
-        apiClient.getSlotInsights({ doctorId, date }).catch(() => null),
-      ]);
-      const slotsArr = Array.isArray((combined as any)?.slots) ? (combined as any).slots : [];
-      const availability = (insights as any)?.availability || (combined as any)?.availability || null;
+      const combined: any = await apiClient.getSlotsAndAvailability({ doctorId, date }).catch(() => null);
+      const slotsArr = Array.isArray(combined?.slots) ? combined.slots : [];
+      const availability = combined?.availability || null;
       const payload = { slots: slotsArr, availability } as any;
       try { localStorage.setItem(storageKey, JSON.stringify(payload)); } catch {}
       try { localStorage.setItem(`${storageKey}_timestamp`, Date.now().toString()); } catch {}

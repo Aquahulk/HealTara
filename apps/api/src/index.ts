@@ -148,7 +148,7 @@ const SEARCH_CACHE_MS = 30 * 1000;
 const searchCache = new Map<string, { ts: number; result: any }>();
 
 const AVAIL_CACHE_MS = 2 * 1000;
-const availabilityCache = new Map<string, { ts: number; periodMinutes: number; hours: Array<{ hour: string; labelFrom: string; labelTo: string; capacity: number; bookedCount: number; isFull: boolean }> }>();
+const availabilityCache = new Map<string, { ts: number; payload: any }>();
 
 function convert12hTo24h(time12h: string): string {
   const parts = time12h.split(' ');
@@ -224,6 +224,132 @@ async function countBookedPerHour(prismaClient: PrismaClient, doctorId: number, 
     if (Number.isFinite(h)) counts[h] = (counts[h] || 0) + 1;
   }
   return counts;
+}
+
+// ===== SINGLE SOURCE OF TRUTH: doctor schedule / slots =====
+// Working hours live ONLY in doctor_working_hours + doctorProfile.slotPeriodMinutes.
+// Every reader (patient booking, walk-in, doctor, hospital, slot-admin) and
+// every writer goes through these helpers; /api/slots/availability is the
+// one availability API. No hardcoded 10:00-18:00 anywhere else.
+function parseHHMM(v: any): number | null {
+  const m = String(v || '').match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  const mins = Number(m[1]) * 60 + Number(m[2]);
+  return mins >= 0 && mins <= 24 * 60 ? mins : null;
+}
+const fmtHHMM = (mins: number) => `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+
+async function getDoctorSchedule(doctorId: number) {
+  const profile = await prisma.doctorProfile.findUnique({
+    where: { userId: doctorId },
+    select: { id: true, slotPeriodMinutes: true, previousSlotPeriodMinutes: true, slotPeriodUpdatedAt: true,
+      workingHours: { orderBy: { dayOfWeek: 'asc' }, select: { dayOfWeek: true, startTime: true, endTime: true } } },
+  });
+  if (!profile) return null;
+  return { profile, workingHours: profile.workingHours || [], slotPeriodMinutes: profile.slotPeriodMinutes ?? 15 };
+}
+
+function validateWorkingHours(input: any) {
+  const list = Array.isArray(input) ? input : input?.hours;
+  if (!Array.isArray(list)) return { error: 'hours must be an array' as string | null, hours: [] as any[] };
+  const seen = new Set<number>(); const hours: any[] = [];
+  for (const h of list) {
+    const day = Number(h?.dayOfWeek);
+    const start = parseHHMM(h?.startTime); const end = parseHHMM(h?.endTime);
+    if (!Number.isInteger(day) || day < 0 || day > 6) return { error: 'dayOfWeek must be 0-6', hours: [] };
+    if (start === null && end === null) continue; // day off
+    if (start === null || end === null || end <= start) return { error: `Invalid working hours for day ${day}: end must be after start`, hours: [] };
+    if (seen.has(day)) return { error: `Duplicate day ${day}`, hours: [] };
+    seen.add(day);
+    hours.push({ dayOfWeek: day, startTime: fmtHHMM(start), endTime: fmtHHMM(end) });
+  }
+  return { error: null as string | null, hours };
+}
+
+// Replace-all save: days omitted from payload become OFF (deleted), so
+// toggling a day off in any UI actually closes that day everywhere.
+async function saveDoctorWorkingHours(doctorId: number, input: any) {
+  const { error, hours } = validateWorkingHours(input);
+  if (error) return { error, hours: null as any };
+  const profile = await prisma.doctorProfile.findUnique({ where: { userId: doctorId }, select: { id: true } });
+  if (!profile) return { error: 'Doctor profile not found', hours: null as any };
+  await prisma.$transaction([
+    prisma.doctorWorkingHours.deleteMany({ where: { doctorProfileId: profile.id } }),
+    ...hours.map((h: any) => prisma.doctorWorkingHours.create({ data: { doctorProfileId: profile.id, ...h } })),
+  ]);
+  await broadcastScheduleUpdated(doctorId);
+  const saved = await prisma.doctorWorkingHours.findMany({ where: { doctorProfileId: profile.id }, orderBy: { dayOfWeek: 'asc' } });
+  return { error: null as string | null, hours: saved };
+}
+
+async function broadcastScheduleUpdated(doctorId: number) {
+  for (const k of Array.from(availabilityCache.keys())) if (k.startsWith(`${doctorId}:`)) availabilityCache.delete(k);
+  const payload = { doctorId, scheduleUpdated: true, at: new Date().toISOString() };
+  try {
+    broadcastDoctorEvent(doctorId, 'slots:updated', payload);
+    broadcastDoctorEvent(doctorId, 'slots:period-updated', payload);
+    const memberships = await prisma.hospitalDoctor.findMany({ where: { doctorId }, select: { hospitalId: true } });
+    for (const m of memberships) {
+      broadcastHospitalEvent(m.hospitalId, 'slots:updated', { ...payload, hospitalId: m.hospitalId });
+      broadcastHospitalEvent(m.hospitalId, 'slots:period-updated', { ...payload, hospitalId: m.hospitalId });
+    }
+  } catch (_) {}
+}
+
+// THE availability computation. Hours come from that weekday's working
+// hours (e.g. Saturday 09:00-22:00 => evening slots exist); a weekday with
+// no row is closed. Only doctors with NO working hours configured at all
+// fall back to legacy 10:00-18:00 so old accounts keep working.
+async function getDoctorAvailability(doctorId: number, dateStr: string) {
+  const cacheKey = `${doctorId}:${dateStr}`;
+  const cached = availabilityCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < AVAIL_CACHE_MS) return cached.payload;
+  const schedule = await getDoctorSchedule(doctorId);
+  const dayOfWeek = new Date(`${dateStr}T00:00:00.000Z`).getUTCDay();
+  const dayHours = schedule?.workingHours.find((h: any) => h.dayOfWeek === dayOfWeek);
+  const configured = (schedule?.workingHours.length || 0) > 0;
+  const startMin = dayHours ? parseHHMM(dayHours.startTime) : configured ? null : 10 * 60;
+  const endMin = dayHours ? parseHHMM(dayHours.endTime) : configured ? null : 18 * 60;
+  const isOpen = startMin !== null && endMin !== null && endMin > startMin;
+  const { start: dayStart, end: dayEnd } = dayWindowUtc(dateStr);
+  const [counts, appts, slotRows] = await Promise.all([
+    countBookedPerHour(prisma, doctorId, dayStart, dayEnd),
+    prisma.appointment.findMany({ where: { doctorId, status: { not: 'CANCELLED' }, date: { gte: dayStart, lte: dayEnd } }, select: { time: true } }),
+    prisma.slot.findMany({ where: { doctorId, date: { gte: dayStart, lte: dayEnd } }, select: { time: true, status: true } }).catch(() => [] as any[]),
+  ]);
+  const bookedTimes = new Set(appts.map((a: any) => String(a.time).slice(0, 5)));
+  const blockedTimes = new Set(slotRows.filter((r: any) => String(r.status).toUpperCase() !== 'AVAILABLE').map((r: any) => String(r.time).slice(0, 5)));
+  const hours: any[] = []; const times: string[] = []; let periodMinutes = schedule?.slotPeriodMinutes ?? 15;
+  if (isOpen) {
+    for (let h = Math.floor(startMin! / 60); h * 60 < endMin!; h++) {
+      const cap = await resolveDoctorCapacity(prisma, doctorId, dateStr, h, schedule?.profile);
+      periodMinutes = cap.periodMinutes;
+      const bookedCount = counts[h] || 0;
+      hours.push({ hour: String(h).padStart(2, '0'), labelFrom: fmtHHMM(Math.max(startMin!, h * 60)), labelTo: fmtHHMM(Math.min(endMin!, (h + 1) * 60)), capacity: cap.capacity, bookedCount, isFull: bookedCount >= cap.capacity });
+    }
+    for (let t = startMin!; t < endMin!; t += Math.max(1, periodMinutes)) {
+      const label = fmtHHMM(t);
+      const hourInfo = hours.find((x) => Number(x.hour) === Math.floor(t / 60));
+      if (!bookedTimes.has(label) && !blockedTimes.has(label) && hourInfo && !hourInfo.isFull) times.push(label);
+    }
+  }
+  const payload = {
+    slots: times.map((time) => ({ doctorId, date: dateStr, time, status: 'AVAILABLE' })),
+    availability: {
+      periodMinutes, hours, times, isOpen, dayOfWeek,
+      startTime: isOpen ? fmtHHMM(startMin!) : null, endTime: isOpen ? fmtHHMM(endMin!) : null,
+      workingHours: schedule?.workingHours || [], source: configured ? 'working-hours' : 'legacy-default',
+    },
+  };
+  availabilityCache.set(cacheKey, { ts: Date.now(), payload });
+  return payload;
+}
+
+async function isWithinWorkingHours(doctorId: number, dateStr: string, time: string) {
+  const avail = await getDoctorAvailability(doctorId, dateStr);
+  const t = parseHHMM(time);
+  if (!avail.availability.isOpen || t === null) return false;
+  return t >= parseHHMM(avail.availability.startTime)! && t < parseHHMM(avail.availability.endTime)!;
 }
 
 // ============================================================================
@@ -2579,6 +2705,9 @@ app.post('/api/appointments', authMiddleware, async (req: Request, res: Response
       return res.status(403).json({ message: 'Booking failed: Hospital is currently suspended.' });
     }
 
+    if (!(await isWithinWorkingHours(Number(doctorId), String(date).slice(0, 10), String(time)))) {
+      return res.status(409).json({ message: 'Slot unavailable: outside doctor working hours for that day.' });
+    }
     // Capacity enforcement per hour based on doctor's slot period
     const hour = Number(String(time).slice(0, 2));
     const doctorProfile = await prisma.doctorProfile.findUnique({
@@ -2960,9 +3089,7 @@ app.patch('/api/doctor/slot-period', authMiddleware, async (req: Request, res: R
         slotPeriodUpdatedAt: new Date()
       } 
     });
-    try {
-      broadcastDoctorEvent(user.userId, 'slots:period-updated', { doctorId: user.userId, minutes: value });
-    } catch (_) {}
+    await broadcastScheduleUpdated(user.userId);
     return res.status(200).json({ message: 'Slot period updated', slotPeriodMinutes: value });
   } catch (error) {
     console.error(error);
@@ -2970,44 +3097,25 @@ app.patch('/api/doctor/slot-period', authMiddleware, async (req: Request, res: R
   }
 });
 
-// --- Doctor: Get own working hours (Protected, Doctor role) ---
+// --- Doctor working hours: delegate to single schedule source ---
 app.get('/api/doctor/working-hours', authMiddleware, async (req: Request, res: Response) => {
   const user = req.user!;
   if (user.role !== 'DOCTOR') return res.status(403).json({ message: 'Forbidden' });
   try {
-    const profile = await prisma.doctorProfile.findUnique({ where: { userId: user.userId }, select: { id: true } });
-    if (!profile) return res.status(404).json({ message: 'Doctor profile not found' });
-    const hours = await prisma.doctorWorkingHours.findMany({ where: { doctorProfileId: profile.id }, orderBy: { dayOfWeek: 'asc' } });
-    return res.status(200).json(hours);
-  } catch (error) {
-    console.error(error);
-    return res.status(500).json({ message: 'Failed to load working hours' });
-  }
+    const schedule = await getDoctorSchedule(user.userId);
+    if (!schedule) return res.status(404).json({ message: 'Doctor profile not found' });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).json(schedule.workingHours);
+  } catch (error) { console.error(error); return res.status(500).json({ message: 'Failed to load working hours' }); }
 });
-
-// --- Doctor: Save own working hours (Protected, Doctor role) ---
 app.put('/api/doctor/working-hours', authMiddleware, async (req: Request, res: Response) => {
   const user = req.user!;
   if (user.role !== 'DOCTOR') return res.status(403).json({ message: 'Forbidden' });
-  const hours = req.body as Array<{ dayOfWeek: number; startTime: string; endTime: string }>;
-  if (!Array.isArray(hours)) return res.status(400).json({ message: 'hours must be an array' });
   try {
-    const profile = await prisma.doctorProfile.findUnique({ where: { userId: user.userId }, select: { id: true } });
-    if (!profile) return res.status(404).json({ message: 'Doctor profile not found' });
-    const results = await Promise.all(
-      hours.map((h) =>
-        prisma.doctorWorkingHours.upsert({
-          where: { doctorProfileId_dayOfWeek: { doctorProfileId: profile.id, dayOfWeek: h.dayOfWeek } },
-          update: { startTime: h.startTime, endTime: h.endTime },
-          create: { doctorProfileId: profile.id, dayOfWeek: h.dayOfWeek, startTime: h.startTime, endTime: h.endTime },
-        })
-      )
-    );
-    return res.status(200).json(results);
-  } catch (error) {
-    console.error(error);
-    return res.status(500).json({ message: 'Failed to save working hours' });
-  }
+    const { error, hours } = await saveDoctorWorkingHours(user.userId, req.body);
+    if (error) return res.status(error.includes('not found') ? 404 : 400).json({ message: error });
+    return res.status(200).json(hours);
+  } catch (error) { console.error(error); return res.status(500).json({ message: 'Failed to save working hours' }); }
 });
 
 // --- Walk-in patient identity -------------------------------------------
@@ -3103,6 +3211,9 @@ app.post('/api/doctor/walk-in/reserve', authMiddleware, async (req: Request, res
     const { byEmail, byPhone } = await findPatientByContact(phone, email);
     if (byEmail && byEmail.role !== 'PATIENT') return res.status(409).json({ message: 'This email belongs to a doctor/hospital account.' });
     if (byEmail && byPhone && byEmail.id !== byPhone.id) return res.status(409).json({ message: 'Phone and email belong to different patients. Check and retry.' });
+    if (!(await isWithinWorkingHours(user.userId, String(date).slice(0, 10), String(time)))) {
+      return res.status(409).json({ message: 'Outside your working hours for that day. Update Working Hours first.' });
+    }
     const { start: dayStart, end: dayEnd } = dayWindowUtc(String(date));
     const hour = Number(String(time).slice(0, 2));
     const { capacity } = await resolveDoctorCapacity(prisma, user.userId, date, hour);
@@ -4897,70 +5008,55 @@ app.get('/api/slot-admin/slots', authMiddleware, slotAdminMiddleware, requireSta
   }
 });
 
-// Get working hours for slot admin
+// Slot-admin schedule: SAME doctor_working_hours table as doctor/hospital.
+async function slotAdminDoctorId(user: any, requested?: any) {
+  if (user.role === 'SLOT_ADMIN') {
+    const assignment = await getActiveAssignment(user.userId);
+    return assignment?.doctorId || null; // staff can only touch assigned doctor
+  }
+  const q = Number(requested);
+  return Number.isFinite(q) && q > 0 ? q : null;
+}
 app.get('/api/slot-admin/working-hours', authMiddleware, slotAdminMiddleware, requireStaffPermission('SLOT_VIEW'), async (req: Request, res: Response) => {
-  const user = req.user!;
   try {
-    let doctorId = null;
-
-    if (user.role === 'SLOT_ADMIN') {
-      const assignment = await getActiveAssignment(user.userId);
-      doctorId = assignment?.doctorId;
-    }
-
-    const queryDoctorId = req.query.doctorId ? Number(req.query.doctorId) : doctorId;
-
-    if (!queryDoctorId) {
-      return res.status(400).json({ message: 'Doctor ID required' });
-    }
-
-    // For now, return default working hours since we don't have a working hours table
-    const defaultWorkingHours = [
-      { dayOfWeek: 0, startTime: '09:00', endTime: '17:00' },
-      { dayOfWeek: 1, startTime: '09:00', endTime: '17:00' },
-      { dayOfWeek: 2, startTime: '09:00', endTime: '17:00' },
-      { dayOfWeek: 3, startTime: '09:00', endTime: '17:00' },
-      { dayOfWeek: 4, startTime: '09:00', endTime: '17:00' },
-      { dayOfWeek: 5, startTime: '10:00', endTime: '14:00' },
-      { dayOfWeek: 6, startTime: null, endTime: null }
-    ];
-
-    res.status(200).json(defaultWorkingHours);
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: 'Failed to load working hours' });
-  }
+    const doctorId = await slotAdminDoctorId(req.user!, req.query.doctorId);
+    if (!doctorId) return res.status(400).json({ message: 'No managed doctor found' });
+    const schedule = await getDoctorSchedule(doctorId);
+    if (!schedule) return res.status(404).json({ message: 'Doctor not found' });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).json(schedule.workingHours);
+  } catch (error) { console.error(error); return res.status(500).json({ message: 'Failed to load working hours' }); }
 });
-
-// Get slot period for slot admin
-app.get('/api/slot-admin/slot-period', authMiddleware, slotAdminMiddleware, requireStaffPermission('SLOT_VIEW'), async (req: Request, res: Response) => {
-  const user = req.user!;
+app.put('/api/slot-admin/working-hours', authMiddleware, slotAdminMiddleware, requireStaffPermission('SLOT_MANAGE'), async (req: Request, res: Response) => {
   try {
-    let doctorId = null;
-
-    if (user.role === 'SLOT_ADMIN') {
-      const assignment = await getActiveAssignment(user.userId);
-      doctorId = assignment?.doctorId;
-    }
-
-    const queryDoctorId = req.query.doctorId ? Number(req.query.doctorId) : doctorId;
-
-    if (!queryDoctorId) {
-      return res.status(400).json({ message: 'Doctor ID required' });
-    }
-
-    // Check if doctor has a custom slot period
-    const doctorProfile = await prisma.doctorProfile.findFirst({
-      where: { userId: queryDoctorId },
-      select: { slotPeriodMinutes: true }
-    });
-
-    const slotPeriodMinutes = doctorProfile?.slotPeriodMinutes || 15;
-    res.status(200).json({ slotPeriodMinutes });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: 'Failed to load slot period' });
-  }
+    const doctorId = await slotAdminDoctorId(req.user!, req.body?.doctorId);
+    if (!doctorId) return res.status(400).json({ message: 'No managed doctor found' });
+    const { error, hours } = await saveDoctorWorkingHours(doctorId, req.body);
+    if (error) return res.status(error.includes('not found') ? 404 : 400).json({ message: error });
+    return res.status(200).json(hours);
+  } catch (error) { console.error(error); return res.status(500).json({ message: 'Failed to save working hours' }); }
+});
+app.get('/api/slot-admin/slot-period', authMiddleware, slotAdminMiddleware, requireStaffPermission('SLOT_VIEW'), async (req: Request, res: Response) => {
+  try {
+    const doctorId = await slotAdminDoctorId(req.user!, req.query.doctorId);
+    if (!doctorId) return res.status(400).json({ message: 'No managed doctor found' });
+    const schedule = await getDoctorSchedule(doctorId);
+    if (!schedule) return res.status(404).json({ message: 'Doctor not found' });
+    return res.status(200).json({ slotPeriodMinutes: schedule.slotPeriodMinutes });
+  } catch (error) { console.error(error); return res.status(500).json({ message: 'Failed to load slot period' }); }
+});
+app.put('/api/slot-admin/slot-period', authMiddleware, slotAdminMiddleware, requireStaffPermission('SLOT_MANAGE'), async (req: Request, res: Response) => {
+  try {
+    const doctorId = await slotAdminDoctorId(req.user!, req.body?.doctorId);
+    const value = Math.floor(Number(req.body?.slotPeriodMinutes ?? req.body?.minutes));
+    if (!doctorId) return res.status(400).json({ message: 'No managed doctor found' });
+    if (!Number.isFinite(value) || value < 1) return res.status(400).json({ message: 'Invalid minutes' });
+    const profile = await prisma.doctorProfile.findUnique({ where: { userId: doctorId }, select: { slotPeriodMinutes: true } });
+    if (!profile) return res.status(404).json({ message: 'Doctor not found' });
+    await prisma.doctorProfile.update({ where: { userId: doctorId }, data: { previousSlotPeriodMinutes: profile.slotPeriodMinutes, slotPeriodMinutes: value, slotPeriodUpdatedAt: new Date() } });
+    await broadcastScheduleUpdated(doctorId);
+    return res.status(200).json({ slotPeriodMinutes: value });
+  } catch (error) { console.error(error); return res.status(500).json({ message: 'Failed to save slot period' }); }
 });
 
 // Get time-off for slot admin
@@ -5351,18 +5447,11 @@ app.get('/api/doctors/:doctorId/working-hours', async (req: Request, res: Respon
   const doctorId = Number(req.params.doctorId);
   if (!Number.isFinite(doctorId)) return res.status(400).json({ message: 'Invalid doctorId' });
   try {
-    const profile = await prisma.doctorProfile.findUnique({ where: { userId: doctorId }, select: { id: true } });
-    if (!profile) return res.status(404).json({ message: 'Doctor not found' });
-    const hours = await prisma.doctorWorkingHours.findMany({
-      where: { doctorProfileId: profile.id },
-      orderBy: { dayOfWeek: 'asc' },
-      select: { dayOfWeek: true, startTime: true, endTime: true },
-    });
-    return res.status(200).json(hours);
-  } catch (error) {
-    console.error(error);
-    return res.status(500).json({ message: 'Failed to load working hours' });
-  }
+    const schedule = await getDoctorSchedule(doctorId);
+    if (!schedule) return res.status(404).json({ message: 'Doctor not found' });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).json(schedule.workingHours);
+  } catch (error) { console.error(error); return res.status(500).json({ message: 'Failed to load working hours' }); }
 });
 
 // --- Doctors near lat/lon (km) with lazy geocoding of clinic address ---
@@ -6875,15 +6964,44 @@ app.patch('/api/hospitals/:hospitalId/doctors/:doctorId/slot-period', authMiddle
         slotPeriodUpdatedAt: new Date()
       } 
     });
-    try {
-      broadcastDoctorEvent(doctorId, 'slots:period-updated', { doctorId, minutes: value });
-      broadcastHospitalEvent(hospitalId, 'slots:period-updated', { hospitalId, doctorId, minutes: value });
-    } catch (_) {}
+    await broadcastScheduleUpdated(doctorId);
     return res.status(200).json({ message: 'Slot period updated', slotPeriodMinutes: value });
   } catch (error) {
     console.error(error);
     return res.status(500).json({ message: 'An error occurred while updating slot period.' });
   }
+});
+
+// --- Hospital ↔ Doctor working hours: same single schedule table ---
+async function hospitalDoctorScheduleAuth(req: Request, res: Response) {
+  const user = req.user!; const hospitalId = Number(req.params.hospitalId); const doctorId = Number(req.params.doctorId);
+  if (!Number.isFinite(hospitalId) || !Number.isFinite(doctorId)) { res.status(400).json({ message: 'Invalid hospitalId or doctorId' }); return null; }
+  if (!['ADMIN', 'HOSPITAL_ADMIN', 'SLOT_ADMIN'].includes(user.role)) { res.status(403).json({ message: 'Forbidden' }); return null; }
+  const membership = await prisma.hospitalDoctor.findUnique({ where: { hospitalId_doctorId: { hospitalId, doctorId } }, select: { id: true } });
+  if (!membership) { res.status(404).json({ message: 'Doctor not linked to this hospital' }); return null; }
+  if (user.role !== 'ADMIN') {
+    const [hospital, userRecord] = await Promise.all([
+      prisma.hospital.findUnique({ where: { id: hospitalId }, select: { adminId: true, slotAdmins: { select: { id: true } } } }),
+      prisma.user.findUnique({ where: { id: user.userId }, select: { managedHospitalId: true } }),
+    ]);
+    const ok = !!hospital && (hospital.adminId === user.userId || (hospital.slotAdmins || []).some((sa: any) => sa.id === user.userId) || userRecord?.managedHospitalId === hospitalId);
+    if (!ok) { res.status(403).json({ message: 'Forbidden: You do not manage this hospital.' }); return null; }
+  }
+  return { hospitalId, doctorId };
+}
+app.get('/api/hospitals/:hospitalId/doctors/:doctorId/working-hours', authMiddleware, async (req: Request, res: Response) => {
+  try { const ctx = await hospitalDoctorScheduleAuth(req, res); if (!ctx) return;
+    const schedule = await getDoctorSchedule(ctx.doctorId);
+    if (!schedule) return res.status(404).json({ message: 'Doctor not found' });
+    res.setHeader('Cache-Control', 'no-store'); return res.status(200).json(schedule.workingHours);
+  } catch (e) { console.error(e); return res.status(500).json({ message: 'Failed to load working hours' }); }
+});
+app.put('/api/hospitals/:hospitalId/doctors/:doctorId/working-hours', authMiddleware, async (req: Request, res: Response) => {
+  try { const ctx = await hospitalDoctorScheduleAuth(req, res); if (!ctx) return;
+    const { error, hours } = await saveDoctorWorkingHours(ctx.doctorId, req.body);
+    if (error) return res.status(error.includes('not found') ? 404 : 400).json({ message: error });
+    return res.status(200).json(hours);
+  } catch (e) { console.error(e); return res.status(500).json({ message: 'Failed to save working hours' }); }
 });
 
 // --- Hospital ↔ Doctor: Update appointment (status/date/time and optional reassignment) ---
@@ -7473,111 +7591,28 @@ app.get('/api/hospitals/by-doctor/:doctorId', async (req: Request, res: Response
   }
 });
 
+// THE slot availability API (booking, walk-in, doctor, hospital, slot-admin).
 app.get('/api/slots/availability', async (req: Request, res: Response) => {
-  const doctorIdParam = req.query.doctorId;
-  const dateStr = String(req.query.date || '');
-  const doctorId = Number(doctorIdParam);
-  if (!Number.isFinite(doctorId) || !dateStr) {
+  const doctorId = Number(req.query.doctorId); const dateStr = String(req.query.date || '');
+  if (!Number.isFinite(doctorId) || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
     return res.status(400).json({ message: 'doctorId and date (YYYY-MM-DD) are required.' });
   }
   try {
-    const cacheKey = `${doctorId}:${dateStr}`;
-    const now = Date.now();
-    const cached = availabilityCache.get(cacheKey);
-    if (cached && (now - cached.ts) < AVAIL_CACHE_MS) {
-      return res.status(200).json({ slots: [], availability: { periodMinutes: cached.periodMinutes, hours: cached.hours } });
-    }
-    const { start: dayStart, end: dayEnd } = dayWindowUtc(dateStr);
-    const counts = await countBookedPerHour(prisma, doctorId, dayStart, dayEnd);
-
-    // Fetch doctor profile once outside the loop for performance
-    const doctorProfile = await prisma.doctorProfile.findUnique({
-      where: { userId: doctorId },
-      select: { slotPeriodMinutes: true, previousSlotPeriodMinutes: true, slotPeriodUpdatedAt: true }
-    });
-
-    // Default working hours: 10 to 18
-    const startHour = 10;
-    const endHour = 18;
-
-    const hours: {
-      hour: string;
-      labelFrom: string;
-      labelTo: string;
-      capacity: number;
-      bookedCount: number;
-      isFull: boolean;
-    }[] = [];
-
-    let overallPeriodMinutes = 15;
-
-    for (let h = startHour; h < endHour; h++) {
-      const { periodMinutes, capacity } = await resolveDoctorCapacity(prisma, doctorId, dateStr, h, doctorProfile);
-      overallPeriodMinutes = periodMinutes; // Use the latest one for the overall period
-      const bookedCount = counts[h] || 0;
-      hours.push({
-        hour: String(h).padStart(2, '0'),
-        labelFrom: `${String(h).padStart(2, '0')}:00`,
-        labelTo: `${String(h + 1).padStart(2, '0')}:00`,
-        capacity,
-        bookedCount,
-        isFull: bookedCount >= capacity,
-      });
-    }
-    availabilityCache.set(cacheKey, { ts: now, periodMinutes: overallPeriodMinutes, hours });
-    return res.status(200).json({ slots: [], availability: { periodMinutes: overallPeriodMinutes, hours } });
-  } catch (error) {
-    console.error(error);
-    return res.status(500).json({ message: 'An error occurred while fetching availability.' });
-  }
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return res.status(200).json(await getDoctorAvailability(doctorId, dateStr));
+  } catch (error) { console.error(error); return res.status(500).json({ message: 'An error occurred while fetching availability.' }); }
 });
-
+// Legacy alias kept for old clients; delegates to the same computation.
 app.get('/api/slots/insights', async (req: Request, res: Response) => {
-  const doctorIdParam = req.query.doctorId;
-  const dateStr = String(req.query.date || '');
-  const doctorId = Number(doctorIdParam);
-  if (!Number.isFinite(doctorId) || !dateStr) {
+  const doctorId = Number(req.query.doctorId); const dateStr = String(req.query.date || '');
+  if (!Number.isFinite(doctorId) || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
     return res.status(400).json({ message: 'doctorId and date (YYYY-MM-DD) are required.' });
   }
   try {
-    const cacheKey = `${doctorId}:${dateStr}`;
-    const now = Date.now();
-    const cached = availabilityCache.get(cacheKey);
-    if (cached && (now - cached.ts) < AVAIL_CACHE_MS) {
-      return res.status(200).json({ availability: { periodMinutes: cached.periodMinutes, hours: cached.hours } });
-    }
-    const { start: dayStart, end: dayEnd } = dayWindowUtc(dateStr);
-    const counts = await countBookedPerHour(prisma, doctorId, dayStart, dayEnd);
-
-    // Fetch doctor profile once outside the loop for performance
-    const doctorProfile = await prisma.doctorProfile.findUnique({
-      where: { userId: doctorId },
-      select: { slotPeriodMinutes: true, previousSlotPeriodMinutes: true, slotPeriodUpdatedAt: true }
-    });
-
-    const startHour = 10;
-    const endHour = 18;
-    const hours: any[] = [];
-    let overallPeriodMinutes = 15;
-    for (let h = startHour; h < endHour; h++) {
-      const { periodMinutes, capacity } = await resolveDoctorCapacity(prisma, doctorId, dateStr, h, doctorProfile);
-      overallPeriodMinutes = periodMinutes;
-      const bookedCount = counts[h] || 0;
-      hours.push({
-        hour: String(h).padStart(2, '0'),
-        labelFrom: `${String(h).padStart(2, '0')}:00`,
-        labelTo: `${String(h + 1).padStart(2, '0')}:00`,
-        capacity,
-        bookedCount,
-        isFull: bookedCount >= capacity,
-      });
-    }
-    availabilityCache.set(cacheKey, { ts: now, periodMinutes: overallPeriodMinutes, hours });
-    return res.status(200).json({ availability: { periodMinutes: overallPeriodMinutes, hours } });
-  } catch (error) {
-    console.error(error);
-    return res.status(500).json({ message: 'An error occurred while fetching insights.' });
-  }
+    const payload = await getDoctorAvailability(doctorId, dateStr);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).json({ availability: payload.availability });
+  } catch (error) { console.error(error); return res.status(500).json({ message: 'An error occurred while fetching insights.' }); }
 });
 
 app.get('/api/doctor/patients', authMiddleware, async (req: Request, res: Response) => {

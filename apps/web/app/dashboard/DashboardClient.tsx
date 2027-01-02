@@ -105,61 +105,17 @@ function WalkInReserveBox({ userId }: { userId: number }) {
       setLoading(true);
       setMessage(null);
       setErrMsg(null);
-      const [periodResp, availResp, myAppts] = await Promise.all([
-        apiClient.getDoctorSlotPeriod().catch(() => ({ slotPeriodMinutes: 15 })),
-        apiClient.getSlotsAndAvailability({ doctorId: userId, date: todayStr }).catch(() => ({ availability: { periodMinutes: 15, hours: [] } } as any)),
-        apiClient.getMyAppointments().catch(() => [] as any),
-      ]);
-      const period = Number((periodResp as any)?.slotPeriodMinutes ?? 15) || 15;
-      let hours = Array.isArray((availResp as any)?.availability?.hours) ? (availResp as any).availability.hours : [];
+      const availResp: any = await apiClient.getSlotsAndAvailability({ doctorId: userId, date: todayStr })
+        .catch(() => ({ availability: { periodMinutes: 15, hours: [], times: [] } }));
+      const hours = Array.isArray((availResp as any)?.availability?.hours) ? (availResp as any).availability.hours : [];
       setHoursInfo(hours.map((h: any) => ({ hour: h.hour, capacity: h.capacity, bookedCount: h.bookedCount, isFull: h.isFull })));
-      const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' });
-      const todayAppts = (myAppts as any[]).filter((a) => {
-        const d = apptIST(a as any);
-        return Number(a?.doctorId) === userId && a?.status !== 'CANCELLED' && fmt.format(d) === todayStr;
-      });
-      const bookedSet = new Set<string>(todayAppts.map(a => String(a?.time).slice(0,5)));
-      const now = new Date();
-      const nowTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(now);
-      const [nowHourStr, nowMinStr] = nowTime.split(':');
-      const nowHour = Number(nowHourStr); const nowMin = Number(nowMinStr);
-      const gen: string[] = [];
-      if (!hours.length) {
-        const startHour = 10, endHour = 18;
-        hours = Array.from({ length: endHour - startHour }, (_, i) => ({
-          hour: String(startHour + i).padStart(2,'0'),
-          capacity: Math.max(1, Math.floor(60 / period)),
-          bookedCount: 0,
-          isFull: false,
-          labelFrom: `${String(startHour + i).padStart(2,'0')}:00`,
-          labelTo: `${String(startHour + i + 1).padStart(2,'0')}:00`,
-        }));
-        setHoursInfo(hours.map((h: any) => ({ hour: h.hour, capacity: h.capacity, bookedCount: h.bookedCount, isFull: h.isFull })));
-      }
-      hours.forEach((h: any) => {
-        const hourNum = Number(String(h.hour).slice(0,2));
-        for (let m = 0; m < 60; m += period) {
-          const t = `${String(hourNum).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
-          const isPast = hourNum < nowHour || (hourNum === nowHour && m <= nowMin);
-          if (isPast) continue;
-          if (bookedSet.has(t)) continue;
-          if (h.isFull) continue;
-          gen.push(t);
-        }
-      });
-      const uniq = Array.from(new Set(gen)).sort((a, b) => a.localeCompare(b));
-      if (!uniq.length) {
-        // Fallback: next 8 increments from current time based on period
-        const baseMin = nowMin + (period - (nowMin % period));
-        const start = baseMin >= 60 ? { h: nowHour + 1, m: 0 } : { h: nowHour, m: baseMin };
-        for (let i = 0; i < 12; i++) {
-          const h = start.h + Math.floor((start.m + i * period) / 60);
-          const m = (start.m + i * period) % 60;
-          if (h >= 18) break;
-          const t = `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
-          if (!bookedSet.has(t)) uniq.push(t);
-        }
-      }
+      // Exact times come from the single availability API, which derives
+      // them from today's working hours (e.g. Saturday till 22:00).
+      const apiTimes: string[] = Array.isArray((availResp as any)?.availability?.times)
+        ? (availResp as any).availability.times
+        : (Array.isArray((availResp as any)?.slots) ? (availResp as any).slots.map((x: any) => String(x.time).slice(0, 5)) : []);
+      const nowTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+      const uniq = Array.from(new Set(apiTimes.filter((t) => t > nowTime))).sort();
       setTimes(uniq);
     } catch {
       setTimes([]);
@@ -178,12 +134,14 @@ function WalkInReserveBox({ userId }: { userId: number }) {
     const onCancelled = () => refreshTimes();
     s.on('appointment-booked', onBooked);
     s.on('slots:period-updated', onPeriod);
+    s.on('slots:updated', onUpdated);
     s.on('appointment-updated', onUpdated);
     s.on('appointment-updated-optimistic', onUpdated);
     s.on('appointment-cancelled', onCancelled);
     return () => {
       s.off('appointment-booked', onBooked);
       s.off('slots:period-updated', onPeriod);
+      s.off('slots:updated', onUpdated);
       s.off('appointment-updated', onUpdated);
       s.off('appointment-updated-optimistic', onUpdated);
       s.off('appointment-cancelled', onCancelled);

@@ -114,13 +114,10 @@ export default function BookAppointmentModal({
         const mySeq = ++seqRef.current;
         if (silent) setRefreshing(true); else setLoading(true);
         try {
-            const [combined, insights] = await Promise.all([
-                apiClient.getSlotsAndAvailability({ doctorId: effectiveDoctorId, date }).catch(() => null),
-                apiClient.getSlotInsights({ doctorId: effectiveDoctorId, date }).catch(() => null),
-            ]);
+            const combined: any = await apiClient.getSlotsAndAvailability({ doctorId: effectiveDoctorId, date }).catch(() => null);
             if (mySeq !== seqRef.current) return;
-            if (!combined && !insights) throw new Error("unavailable");
-            const avail: any = (insights as any)?.availability || (combined as any)?.availability;
+            if (!combined) throw new Error("unavailable");
+            const avail: any = combined?.availability;
             const slots: any[] = Array.isArray((combined as any)?.slots) ? (combined as any).slots : [];
             const times = Array.from(new Set(
                 slots.filter((s) => s.status === "AVAILABLE").map((s) => String(s.time).slice(0, 5))

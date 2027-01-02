@@ -188,14 +188,10 @@ export default function SlotAdminPanelPage() {
   const [allotTimeMap, setAllotTimeMap] = useState<Record<number, string>>({});
   const [workingHours, setWorkingHours] = useState<Array<{ dayOfWeek: number; start: string | null; end: string | null }>>([]);
   const [hoursInputs, setHoursInputs] = useState<Record<number, { start: string; end: string }>>({
-    0: { start: "09:00", end: "17:00" },
-    1: { start: "09:00", end: "17:00" },
-    2: { start: "09:00", end: "17:00" },
-    3: { start: "09:00", end: "17:00" },
-    4: { start: "09:00", end: "17:00" },
-    5: { start: "10:00", end: "14:00" },
+    0: { start: "", end: "" }, 1: { start: "", end: "" }, 2: { start: "", end: "" },
+    3: { start: "", end: "" }, 4: { start: "", end: "" }, 5: { start: "", end: "" },
     6: { start: "", end: "" },
-  });
+  }); // filled from DB (single schedule source), never hardcoded
   const [slotPeriodMinutes, setSlotPeriodMinutes] = useState<number>(15);
 const [staffPermissions, setStaffPermissions] = useState<string[] | null>(null);
   const [viewMode, setViewMode] = useState<'day' | 'grouped'>('day');
@@ -242,11 +238,9 @@ const [staffPermissions, setStaffPermissions] = useState<string[] | null>(null);
         }
       }
       // After context, load time-off and working hours for selected doctor
-      if (doctorProfileId) {
-        await loadTimeOff(tkn, doctorProfileId);
-        const targetDoctorId = doc ? doc.id : (doctorId ?? undefined);
-        await loadWorkingHours(tkn, targetDoctorId);
-      }
+      const targetDoctorId = doc ? doc.id : (doctorId ?? undefined);
+      if (targetDoctorId) await loadWorkingHours(tkn, targetDoctorId);
+      if (doctorProfileId) await loadTimeOff(tkn, doctorProfileId);
     } catch {
       // ignore
     }
@@ -364,7 +358,7 @@ const [staffPermissions, setStaffPermissions] = useState<string[] | null>(null);
         if (!token) return;
         const did = Number(doctorId);
         if (payload && Number(payload.doctorId) === did) {
-          await loadSlotPeriod(token, did);
+          await Promise.all([loadSlotPeriod(token, did), loadWorkingHours(token, did)]);
         }
         await refresh();
       } catch {}
@@ -436,7 +430,7 @@ const [staffPermissions, setStaffPermissions] = useState<string[] | null>(null);
       const data = await res.json();
       const list = Array.isArray(data) ? data : data?.workingHours || [];
       setWorkingHours(list);
-      const nextInputs: Record<number, { start: string; end: string }> = { ...hoursInputs };
+      const nextInputs: Record<number, { start: string; end: string }> = { 0:{start:'',end:''},1:{start:'',end:''},2:{start:'',end:''},3:{start:'',end:''},4:{start:'',end:''},5:{start:'',end:''},6:{start:'',end:''} };
       list.forEach((wh: any) => {
         if (typeof wh.dayOfWeek === 'number') {
           nextInputs[wh.dayOfWeek] = {

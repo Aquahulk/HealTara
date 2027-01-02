@@ -594,11 +594,10 @@ class ApiClient {
   }
 
   async getSlots(params: { doctorId: number; date?: string }): Promise<Slot[]> {
-    const query = new URLSearchParams({
-      doctorId: String(params.doctorId),
-      date: params.date || '',
-    }).toString();
-    return this.request(`/api/slots?${query}`);
+    // Single availability API is the only slot source.
+    const date = params.date || new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    const data: any = await this.getSlotsAndAvailability({ doctorId: params.doctorId, date });
+    return Array.isArray(data?.slots) ? data.slots : [];
   }
 
   async createSlot(payload: { date: string; time: string }): Promise<Slot> {
@@ -614,7 +613,7 @@ class ApiClient {
     });
   }
 
-  async getSlotsAndAvailability(params: { doctorId: number; date: string }): Promise<{ slots: Slot[]; availability: { periodMinutes: number; hours: Array<{ hour: string; capacity: number; bookedCount: number; isFull: boolean; labelFrom: string; labelTo: string }> } }> {
+  async getSlotsAndAvailability(params: { doctorId: number; date: string }): Promise<{ slots: Slot[]; availability: { periodMinutes: number; hours: Array<{ hour: string; capacity: number; bookedCount: number; isFull: boolean; labelFrom: string; labelTo: string }>; times?: string[]; isOpen?: boolean; startTime?: string | null; endTime?: string | null; workingHours?: any[] } }> {
     const query = new URLSearchParams({
       doctorId: String(params.doctorId),
       date: params.date,
@@ -622,12 +621,10 @@ class ApiClient {
     return this.request(`/api/slots/availability?${query}`);
   }
 
-  async getSlotInsights(params: { doctorId: number; date: string }): Promise<{ availability: { periodMinutes: number; hours: Array<{ hour: string; capacity: number; bookedCount: number; isFull: boolean; labelFrom: string; labelTo: string }> } }> {
-    const query = new URLSearchParams({
-      doctorId: String(params.doctorId),
-      date: params.date,
-    }).toString();
-    return this.request(`/api/slots/insights?${query}`);
+  async getSlotInsights(params: { doctorId: number; date: string }): Promise<any> {
+    // Delegates to the single availability API (no second/conflicting API).
+    const data: any = await this.getSlotsAndAvailability(params);
+    return { availability: data?.availability };
   }
 
   async getSlotAdminWorkingHours(params: { doctorId: number }): Promise<Array<{ dayOfWeek: number; startTime: string; endTime: string }>> {
