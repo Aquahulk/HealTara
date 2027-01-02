@@ -308,8 +308,8 @@ export default function HomePage() {
   const isPopupOpen = !!selectedEntity;
   const [mapExpanded, setMapExpanded] = useState(false); // manual toggle for map
   const showMap = !isPopupOpen || mapExpanded;
-  const mapHeight = 480;
-  const innerMapHeight = 360;
+  const mapHeight = 430;
+  const innerMapHeight = 300;
   const popupTop = 64;
 
   // Auto-open booking modal if bookDoctorId is in URL
@@ -732,7 +732,7 @@ export default function HomePage() {
       <main className="overflow-x-hidden transition-all duration-300 md:ml-[var(--sidebar-width,5rem)]">
 
         {/* ── HERO + SEARCH ────────────────────────────────────────────── */}
-        <section ref={heroSection.ref} className={`relative bg-gray-50 transition-all duration-500 ease-in-out lg:mr-[31vw]`}>
+        <section ref={heroSection.ref} className={`relative bg-gray-50 transition-all duration-500 ease-in-out lg:mr-[380px]`}>
           <div className="relative">
             {/* Hero */}
             <div className="relative h-[180px] md:h-[260px] overflow-hidden">
@@ -743,7 +743,7 @@ export default function HomePage() {
         </section>
 
         {(loading || contentLoading) && doctors.length === 0 && hospitals.length === 0 && (
-          <section aria-label="Loading healthcare providers" className="px-4 py-6 lg:mr-[31vw]">
+          <section aria-label="Loading healthcare providers" className="px-4 py-6 lg:mr-[380px]">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 animate-pulse">
               {[0,1,2,3].map(i => (
                 <div key={i} className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
@@ -759,7 +759,7 @@ export default function HomePage() {
 
         {/* ── FIXED MAP PANEL — right side, full viewport height ── */}
         {showMap && (
-        <div className="hidden lg:flex fixed right-0 top-[64px] w-[31vw] z-30 flex-col bg-white/95 backdrop-blur-md border-l border-gray-100 shadow-2xl overflow-hidden transition-all duration-500 ease-in-out" style={{ height: `${mapHeight}px` }}>
+        <div className="hidden lg:flex fixed right-0 top-[64px] w-[380px] z-30 flex-col bg-white/95 backdrop-blur-md border-l border-gray-100 shadow-2xl overflow-hidden transition-all duration-500 ease-in-out" style={{ height: `${mapHeight}px` }}>
           {/* Header */}
           <div className="px-4 pt-3 pb-2 border-b border-gray-100 flex-shrink-0 bg-gradient-to-r from-emerald-50/80 to-blue-50/80">
             <div className="flex items-center justify-between">
@@ -822,7 +822,7 @@ export default function HomePage() {
         {isPopupOpen && !mapExpanded && (
           <button
             onClick={() => setMapExpanded(true)}
-            className="hidden lg:flex fixed right-[31vw] top-[72px] z-50 items-center gap-1.5 bg-white shadow-lg border border-gray-200 px-3 py-1.5 rounded-l-lg text-xs font-semibold text-gray-700 hover:bg-gray-50 transition-all"
+            className="hidden lg:flex fixed right-[380px] top-[72px] z-50 items-center gap-1.5 bg-white shadow-lg border border-gray-200 px-3 py-1.5 rounded-l-lg text-xs font-semibold text-gray-700 hover:bg-gray-50 transition-all"
           >
             <MapPin className="w-3.5 h-3.5 text-emerald-600" /> Map
           </button>
@@ -849,8 +849,8 @@ export default function HomePage() {
             </div>
             {mapError && <p className="text-xs text-red-500 mb-2 bg-red-50 px-2 py-1 rounded">{mapError}</p>}
             {mapCenter ? (
-              <div className="h-[200px] rounded-xl overflow-hidden shadow-md ring-1 ring-black/5">
-                <MapDoctors center={mapCenter} pins={mapPins} height={200} />
+              <div className="h-[240px] rounded-xl overflow-hidden shadow-md ring-1 ring-black/5">
+                <MapDoctors center={mapCenter} pins={mapPins} height={240} />
               </div>
             ) : (
               <div className="h-[140px] flex flex-col items-center justify-center bg-gradient-to-br from-slate-50 to-blue-50 rounded-xl border border-dashed border-gray-200 text-center">
@@ -875,7 +875,7 @@ export default function HomePage() {
         </section>
 
         {/* ── EXPLORE + CARDS (seamless tab-switch) ──────────────────── */}
-        <section ref={quickAccessSection.ref} className={`transition-all duration-500 ease-in-out lg:mr-[31vw]`}>
+        <section ref={quickAccessSection.ref} className={`transition-all duration-500 ease-in-out lg:mr-[380px]`}>
 
           {/* Category boxes — sky blue background */}
           <div className="px-3 md:px-4 pt-4 md:pt-5 pb-0" style={{ background: 'linear-gradient(135deg, #bae6fd 0%, #7dd3fc 60%, #38bdf8 100%)' }}>
@@ -1232,7 +1232,7 @@ export default function HomePage() {
         </section>
 
         {/* ── STATS ─────────────────────────────────────────────────────── */}
-        <section ref={statsSection.ref} className="py-4 md:py-8 px-3 md:px-4 bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50 transition-all duration-500 ease-in-out lg:mr-[31vw]">
+        <section ref={statsSection.ref} className="py-4 md:py-8 px-3 md:px-4 bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50 transition-all duration-500 ease-in-out lg:mr-[380px]">
           <div className="max-w-5xl mx-auto">
             <div className="text-center mb-3 md:mb-6">
               <h2 className="text-xl md:text-2xl font-bold text-gray-900 mb-1">{homepageContent?.trustedBy?.title || "Trusted by Thousands"}</h2>
@@ -1277,7 +1277,7 @@ export default function HomePage() {
         </section>
 
         {/* ── HOW IT WORKS ──────────────────────────────────────────────── */}
-        <section ref={howItWorksSection.ref} className="py-4 md:py-8 px-3 md:px-4 bg-gradient-to-br from-blue-900 to-blue-800 transition-all duration-500 ease-in-out lg:mr-[31vw]">
+        <section ref={howItWorksSection.ref} className="py-4 md:py-8 px-3 md:px-4 bg-gradient-to-br from-blue-900 to-blue-800 transition-all duration-500 ease-in-out lg:mr-[380px]">
           <div className="max-w-4xl mx-auto">
             <div className="text-center mb-3 md:mb-6">
               <h2 className="text-xl md:text-2xl font-bold text-white mb-1">{homepageContent?.howItWorks?.title || "How It Works"}</h2>
@@ -1312,7 +1312,7 @@ export default function HomePage() {
         </section>
 
         {/* ── WHY CHOOSE US ─────────────────────────────────────────────── */}
-        <section ref={whyChooseSection.ref} className="py-4 md:py-8 px-3 md:px-4 bg-gradient-to-br from-purple-50 via-pink-50 to-blue-50 transition-all duration-500 ease-in-out lg:mr-[31vw]">
+        <section ref={whyChooseSection.ref} className="py-4 md:py-8 px-3 md:px-4 bg-gradient-to-br from-purple-50 via-pink-50 to-blue-50 transition-all duration-500 ease-in-out lg:mr-[380px]">
           <div className="max-w-5xl mx-auto">
             <div className="text-center mb-3 md:mb-6">
               <h2 className="text-xl md:text-2xl font-bold text-gray-900 mb-1">{homepageContent?.whyChooseUs?.title || "Why Choose Us"}</h2>
@@ -1338,7 +1338,7 @@ export default function HomePage() {
         </section>
 
         {/* ── TESTIMONIALS ──────────────────────────────────────────────── */}
-        <section ref={testimonialsSection.ref} className="py-4 md:py-8 px-3 md:px-4 bg-gradient-to-br from-blue-900 to-indigo-900 transition-all duration-500 ease-in-out lg:mr-[31vw]">
+        <section ref={testimonialsSection.ref} className="py-4 md:py-8 px-3 md:px-4 bg-gradient-to-br from-blue-900 to-indigo-900 transition-all duration-500 ease-in-out lg:mr-[380px]">
           <div className="max-w-2xl mx-auto">
             <div className="text-center mb-3 md:mb-6">
               <h2 className="text-xl md:text-2xl font-bold text-white mb-1">{homepageContent?.testimonials?.title || "What Our Users Say"}</h2>
@@ -1370,7 +1370,7 @@ export default function HomePage() {
         </section>
 
         {/* ── HEALTH TIPS ───────────────────────────────────────────────── */}
-        <section ref={healthTipsSection.ref} className="py-4 md:py-8 px-3 md:px-4 bg-gradient-to-br from-blue-900 to-indigo-900 transition-all duration-500 ease-in-out lg:mr-[31vw]">
+        <section ref={healthTipsSection.ref} className="py-4 md:py-8 px-3 md:px-4 bg-gradient-to-br from-blue-900 to-indigo-900 transition-all duration-500 ease-in-out lg:mr-[380px]">
           <div className="max-w-5xl mx-auto">
             <div className="text-center mb-3 md:mb-5">
               <h2 className="text-xl md:text-2xl font-bold text-white mb-1">{homepageContent?.healthTips?.title || "Health Tips from Our Doctors"}</h2>
@@ -1406,7 +1406,7 @@ export default function HomePage() {
         </section>
 
         {/* ── CTA BANNERS ───────────────────────────────────────────────── */}
-        <section ref={ctaSection.ref} className="py-4 md:py-8 px-3 md:px-4 bg-gradient-to-br from-blue-600 to-indigo-700 transition-all duration-500 ease-in-out lg:mr-[31vw]">
+        <section ref={ctaSection.ref} className="py-4 md:py-8 px-3 md:px-4 bg-gradient-to-br from-blue-600 to-indigo-700 transition-all duration-500 ease-in-out lg:mr-[380px]">
           <div className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-4">
             <motion.div initial={{ opacity: 0, x: -16 }} whileInView={{ opacity: 1, x: 0 }} transition={{ duration: 0.5 }}>
               <div className="bg-white rounded-xl p-5 text-center shadow-md">
@@ -1462,7 +1462,7 @@ export default function HomePage() {
       </AnimatePresence>
 
       {/* ── FOOTER ────────────────────────────────────────────────────── */}
-      <footer className="bg-gray-900 text-white py-6 md:py-10 px-4 md:px-6 md:ml-[var(--sidebar-width,14rem)] lg:mr-[31vw] transition-all duration-300">
+      <footer className="bg-gray-900 text-white py-6 md:py-10 px-4 md:px-6 md:ml-[var(--sidebar-width,14rem)] lg:mr-[380px] transition-all duration-300">
         <div className="max-w-5xl mx-auto">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-6 mb-6">
             <div>

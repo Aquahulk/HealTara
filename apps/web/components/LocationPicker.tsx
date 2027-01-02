@@ -62,7 +62,7 @@ export default function LocationPicker({ latitude, longitude, onSave, onAutoGeoc
       const center = coords || { lat: 20.5937, lon: 78.9629 }; // India center
       const map = L.map(mapRef.current).setView([center.lat, center.lon], coords ? 15 : 5);
       mapInstanceRef.current = map;
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OSM" }).addTo(map);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors' }).addTo(map);
       if (coords) {
         markerRef.current = L.marker([coords.lat, coords.lon], { draggable: true }).addTo(map);
         markerRef.current.on('dragend', () => {

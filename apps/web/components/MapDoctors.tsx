@@ -138,6 +138,7 @@ const MapDoctors = forwardRef<MapDoctorsHandle, {
           box-shadow: 0 2px 8px rgba(0,0,0,0.1) !important; margin-bottom: 4px !important;
         }
         .leaflet-control-zoom { border: none !important; box-shadow: none !important; }
+        .leaflet-control-attribution { font-size: 9px !important; background: rgba(255,255,255,0.85) !important; }
         .leaflet-container { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
         .marker-cluster-small { background-color: rgba(16,185,129,0.3); }
         .marker-cluster-small div { background-color: rgba(16,185,129,0.7); color: white; font-weight: 700; font-size: 12px; }
@@ -163,6 +164,7 @@ const MapDoctors = forwardRef<MapDoctorsHandle, {
 
       // Destroy previous map
       if (mapRef.current) {
+        try { (mapRef.current as any)._healtaraResizeObserver?.disconnect(); } catch {}
         try { mapRef.current.remove(); } catch {}
         mapRef.current = null;
       }
@@ -174,16 +176,21 @@ const MapDoctors = forwardRef<MapDoctorsHandle, {
         center: [center.lat, center.lon],
         zoom: pins.length === 0 ? 12 : pins.length === 1 ? 14 : 5,
         zoomControl: false,
-        attributionControl: false,
+        attributionControl: true,
       });
       mapRef.current = map;
 
       L.control.zoom({ position: 'bottomright' }).addTo(map);
 
-      // Modern tile layer
-      L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+      // Free OpenStreetMap tiles (no API key). The previous CARTO basemap
+      // now serves an "API KEY REQUIRED" watermark, so it is kept only as
+      // a commented reference:
+      // L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+      //   maxZoom: 19, attribution: '&copy; CARTO',
+      // }).addTo(map);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
-        attribution: '&copy; <a href="https://carto.com">CARTO</a>',
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
       }).addTo(map);
 
       // Use clustering if available and more than 5 pins
@@ -207,6 +214,7 @@ const MapDoctors = forwardRef<MapDoctorsHandle, {
         if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon)) return;
         const isHospital = p.title.startsWith('🏥');
         const cleanTitle = p.title.replace(/^🏥\s*/, '');
+        const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
         const icon = L.divIcon({
           html: `<div class="${isHospital ? 'map-pin-hospital' : 'map-pin-doctor'}"><span>${isHospital ? '🏥' : '⚕️'}</span></div>`,
@@ -221,10 +229,10 @@ const MapDoctors = forwardRef<MapDoctorsHandle, {
         // Popup
         const popupContent = `
           <div style="min-width:160px">
-            <div style="font-weight:700;font-size:13px;color:#1f2937;margin-bottom:2px">${cleanTitle || p.title}</div>
+            <div style="font-weight:700;font-size:13px;color:#1f2937;margin-bottom:2px">${esc(cleanTitle || p.title)}</div>
             ${p.subtitle ? `<div style="font-size:11px;color:#6b7280;display:flex;align-items:center;gap:4px">
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-              ${p.subtitle}
+              ${esc(p.subtitle)}
             </div>` : ''}
           </div>
         `;
@@ -254,7 +262,7 @@ const MapDoctors = forwardRef<MapDoctorsHandle, {
       if (allMarkers.length > 1) {
         try {
           const group = L.featureGroup(allMarkers);
-          map.fitBounds(group.getBounds().pad(0.15), { animate: true, duration: 0.5 });
+          map.fitBounds(group.getBounds().pad(0.12), { animate: true, duration: 0.5, maxZoom: 14, padding: [24, 24] });
         } catch {}
       } else if (allMarkers.length === 1) {
         map.setView([pins[0].lat, pins[0].lon], 14, { animate: true });
@@ -262,7 +270,14 @@ const MapDoctors = forwardRef<MapDoctorsHandle, {
         map.setView([center.lat, center.lon], 12, { animate: true });
       }
 
-      // Force tile redraw
+      // Keep tiles correctly proportioned when the panel resizes
+      // (sidebar collapse, window resize, mobile rotation).
+      const ro = typeof ResizeObserver !== 'undefined' && containerRef.current
+        ? new ResizeObserver(() => { if (!cancelled && mapRef.current) mapRef.current.invalidateSize(); })
+        : null;
+      if (ro && containerRef.current) ro.observe(containerRef.current);
+      (map as any)._healtaraResizeObserver = ro;
+      requestAnimationFrame(() => { if (!cancelled && mapRef.current) mapRef.current.invalidateSize(); });
       setTimeout(() => {
         if (!cancelled && mapRef.current) mapRef.current.invalidateSize();
       }, 250);
@@ -273,6 +288,7 @@ const MapDoctors = forwardRef<MapDoctorsHandle, {
     return () => {
       cancelled = true;
       if (mapRef.current) {
+        try { (mapRef.current as any)._healtaraResizeObserver?.disconnect(); } catch {}
         try { mapRef.current.remove(); } catch {}
         mapRef.current = null;
       }

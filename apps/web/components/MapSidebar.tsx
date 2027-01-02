@@ -80,11 +80,11 @@ export default function MapSidebar({
         center: [center.lat, center.lon],
         zoom: pins.length === 0 ? 5 : pins.length === 1 ? 13 : 5,
         zoomControl: true,
-        attributionControl: false,
+        attributionControl: true,
       });
       mapRef.current = map;
 
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(map);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors' }).addTo(map);
 
       const markers: any[] = [];
       const validPins = pins.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon));
@@ -117,7 +117,7 @@ export default function MapSidebar({
       }
 
       if (markers.length > 1) {
-        try { const group = L.featureGroup(markers); map.fitBounds(group.getBounds().pad(0.15)); } catch {}
+        try { const group = L.featureGroup(markers); map.fitBounds(group.getBounds().pad(0.12), { maxZoom: 14, padding: [24, 24] }); } catch {}
       } else if (markers.length === 1) {
         map.setView([validPins[0].lat, validPins[0].lon], 13);
       }
@@ -139,7 +139,7 @@ export default function MapSidebar({
   };
 
   return (
-    <div className={`bg-[#a8f9ff] rounded-xl shadow-sm border border-gray-200 overflow-hidden transition-all duration-300 fixed right-0 top-[64px] z-30 ${expanded ? "h-[calc(100vh-64px)] w-[400px]" : "h-[480px] w-[380px]"}`}>
+    <div className={`bg-[#a8f9ff] rounded-xl shadow-sm border border-gray-200 overflow-hidden transition-all duration-300 fixed right-0 top-[64px] z-30 ${expanded ? "h-[calc(100vh-64px)] w-[400px]" : "h-[430px] w-[380px]"}`}>
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-gray-100 bg-gray-50">
         <div className="flex items-center gap-1.5">
@@ -184,7 +184,7 @@ export default function MapSidebar({
 
       {/* Selected Pin Info Card — shows BELOW the map panel */}
       {selectedPin && (
-        <div className="fixed right-0 top-[calc(64px+480px+4px)] w-[380px] z-30 px-2 animate-in slide-in-from-top-2">
+        <div className="fixed right-0 top-[calc(64px+430px+4px)] w-[380px] z-30 px-2 animate-in slide-in-from-top-2">
           <div className="bg-white rounded-xl shadow-lg border border-gray-200 p-3 relative">
             <button onClick={() => setSelectedPin(null)} className="absolute top-2 right-2 p-1 rounded-full hover:bg-gray-100 transition-colors">
               <X className="w-3.5 h-3.5 text-gray-500" />
