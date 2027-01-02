@@ -617,8 +617,22 @@ class ApiClient {
     const query = new URLSearchParams({
       doctorId: String(params.doctorId),
       date: params.date,
+      // Cache-bust: availability must always be live (working-hours edits,
+      // bookings) — never serve a stale intermediary/browser copy.
+      _: String(Date.now()),
     }).toString();
-    return this.request(`/api/slots/availability?${query}`);
+    try {
+      return await this.request(`/api/slots/availability?${query}`);
+    } catch (e: any) {
+      // Render free tier cold-starts can exceed the 8s GET timeout; the
+      // first attempt wakes the API, so retry once instead of showing
+      // callers a false "0 slots".
+      const msg = String(e?.message || '');
+      if (/timeout|abort|failed to fetch|network/i.test(msg) || e?.name === 'TimeoutError' || e?.name === 'AbortError') {
+        return this.request(`/api/slots/availability?${query}`);
+      }
+      throw e;
+    }
   }
 
   async getSlotInsights(params: { doctorId: number; date: string }): Promise<any> {

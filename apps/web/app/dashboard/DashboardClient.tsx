@@ -77,8 +77,16 @@ function WalkInReserveBox({ userId }: { userId: number }) {
   const [message, setMessage] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [hoursInfo, setHoursInfo] = useState<Array<{ hour: string; capacity: number; bookedCount: number; isFull: boolean }>>([]);
-  const fmtDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' });
-  const todayStr = fmtDate.format(new Date());
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [slotWindow, setSlotWindow] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  // IST date via parts (en-CA format is not YYYY-MM-DD in every browser).
+  const istToday = () => {
+    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+    const get = (t: string) => parts.find((p) => p.type === t)?.value || '';
+    return `${get('year')}-${get('month')}-${get('day')}`;
+  };
+  const todayStr = istToday();
 
   function apptIST(a: any): Date {
     try {
@@ -103,10 +111,9 @@ function WalkInReserveBox({ userId }: { userId: number }) {
   const refreshTimes = async () => {
     try {
       setLoading(true);
-      setMessage(null);
-      setErrMsg(null);
-      const availResp: any = await apiClient.getSlotsAndAvailability({ doctorId: userId, date: todayStr })
-        .catch(() => ({ availability: { periodMinutes: 15, hours: [], times: [] } }));
+      // Fresh IST date/time on every refresh (not mount-time values).
+      const date = istToday();
+      const availResp: any = await apiClient.getSlotsAndAvailability({ doctorId: userId, date });
       const hours = Array.isArray((availResp as any)?.availability?.hours) ? (availResp as any).availability.hours : [];
       setHoursInfo(hours.map((h: any) => ({ hour: h.hour, capacity: h.capacity, bookedCount: h.bookedCount, isFull: h.isFull })));
       // Exact times come from the single availability API, which derives
@@ -114,11 +121,19 @@ function WalkInReserveBox({ userId }: { userId: number }) {
       const apiTimes: string[] = Array.isArray((availResp as any)?.availability?.times)
         ? (availResp as any).availability.times
         : (Array.isArray((availResp as any)?.slots) ? (availResp as any).slots.map((x: any) => String(x.time).slice(0, 5)) : []);
-      const nowTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
-      const uniq = Array.from(new Set(apiTimes.filter((t) => t > nowTime))).sort();
+      const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
+      const nowTime = `${parts.find((p) => p.type === 'hour')?.value || '00'}:${parts.find((p) => p.type === 'minute')?.value || '00'}`;
+      const uniq = Array.from(new Set(apiTimes.map((t) => String(t).slice(0, 5)).filter((t) => t > nowTime))).sort();
       setTimes(uniq);
-    } catch {
-      setTimes([]);
+      setFetchError(null);
+      const av = (availResp as any)?.availability;
+      setSlotWindow(av?.isOpen && av?.startTime && av?.endTime ? `${av.startTime}–${av.endTime}` : null);
+      setLastUpdated(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date()));
+      setSelectedTime((prev) => (prev && uniq.includes(prev) ? prev : ''));
+    } catch (e: any) {
+      // Never silently show "0 available" for a failed fetch — that hid
+      // cold-start/timeout failures as if the doctor had no slots.
+      setFetchError('Could not load slots — tap Refresh');
     } finally {
       setLoading(false);
     }
@@ -138,7 +153,18 @@ function WalkInReserveBox({ userId }: { userId: number }) {
     s.on('appointment-updated', onUpdated);
     s.on('appointment-updated-optimistic', onUpdated);
     s.on('appointment-cancelled', onCancelled);
+    // Instant updates even if the socket missed an event (page opened
+    // before a working-hours edit/deploy, phone slept, etc.): poll and
+    // refresh whenever the tab regains focus.
+    const poll = setInterval(() => { if (!document.hidden) refreshTimes(); }, 15000);
+    const onFocus = () => refreshTimes();
+    const onVisible = () => { if (!document.hidden) refreshTimes(); };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
+      clearInterval(poll);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisible);
       s.off('appointment-booked', onBooked);
       s.off('slots:period-updated', onPeriod);
       s.off('slots:updated', onUpdated);
@@ -197,7 +223,9 @@ function WalkInReserveBox({ userId }: { userId: number }) {
             {times.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
           <div className="mt-0.5 text-[11px] text-gray-500">
-            {loading ? 'Refreshing…' : (
+            {loading ? 'Refreshing…' : fetchError ? (
+              <span className="font-semibold text-red-600">⚠️ {fetchError}</span>
+            ) : (
               (() => {
                 const hh = selectedTime ? selectedTime.slice(0,2) : null;
                 const h = hh ? hoursInfo.find(x => x.hour === hh) : null;
@@ -205,7 +233,7 @@ function WalkInReserveBox({ userId }: { userId: number }) {
                   const remaining = Math.max(0, h.capacity - h.bookedCount);
                   return `Capacity ${h.capacity}, booked ${h.bookedCount}, remaining ${remaining}`;
                 }
-                return `${times.length} available`;
+                return `${times.length} available${slotWindow ? ` · today ${slotWindow}` : ''}${lastUpdated ? ` · updated ${lastUpdated}` : ''}`;
               })()
             )}
           </div>
