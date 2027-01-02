@@ -1,7 +1,11 @@
 "use client";
-import { useEffect, useState } from "react";
-import { X, Zap, Stethoscope, Star } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { X, Zap, Stethoscope, Star, RefreshCw } from "lucide-react";
 import { API_BASE_URL } from "@/lib/api";
+
+// API_BASE_URL is the API origin (no /api suffix); normalize so an env
+// override that already includes /api does not double it.
+const apiBase = API_BASE_URL.replace(/\/+$/, "").replace(/\/api$/, "") + "/api";
 
 export default function HospitalInstantBook({ hospital, onClose, onPickDoctor }: {
   hospital: any; onClose: () => void; onPickDoctor: (doctor: any) => void;
@@ -9,21 +13,31 @@ export default function HospitalInstantBook({ hospital, onClose, onPickDoctor }:
   const [docs, setDocs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  const load = useCallback(async (signal?: { cancelled: boolean }) => {
+    setLoading(true); setError("");
+    try {
+      const res = await fetch(`${apiBase}/hospitals/${hospital.id}/doctors`, { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.message || `Request failed (${res.status})`);
+      const raw = data.doctors || data.data || [];
+      const seen = new Set<any>();
+      const list = raw
+        .map((d: any) => ({ ...(d.doctor || d), department: d.department || null }))
+        .filter((d: any) => d?.id && !seen.has(d.id) && seen.add(d.id));
+      if (!signal?.cancelled) setDocs(list);
+    } catch {
+      if (!signal?.cancelled) setError("Could not load doctors. Please try again.");
+    } finally { if (!signal?.cancelled) setLoading(false); }
+  }, [hospital.id]);
+
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch(`${API_BASE_URL}/hospitals/${hospital.id}/doctors`, { cache: "no-store" });
-        const data = await res.json().catch(() => ({}));
-        const list = (data.doctors || []).map((d: any) => d.doctor || d).filter((d: any) => d?.id);
-        if (!cancelled) setDocs(list);
-      } catch { if (!cancelled) setError("Could not load doctors. Please try again."); }
-      finally { if (!cancelled) setLoading(false); }
-    })();
+    const signal = { cancelled: false };
+    load(signal);
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
-    return () => { cancelled = true; window.removeEventListener("keydown", onKey); };
-  }, [hospital.id, onClose]);
+    return () => { signal.cancelled = true; window.removeEventListener("keydown", onKey); };
+  }, [load, onClose]);
 
   return (
     <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center" role="dialog" aria-label={`Book instantly at ${hospital.name}`}>
@@ -41,7 +55,14 @@ export default function HospitalInstantBook({ hospital, onClose, onPickDoctor }:
         </div>
         <div className="p-4 space-y-2">
           {loading && [1,2,3].map(i => <div key={i} className="h-16 rounded-2xl bg-gray-100 animate-pulse" />)}
-          {!loading && error && <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+          {!loading && error && (
+            <div className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700">
+              <p>{error}</p>
+              <button onClick={() => load()} className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3 py-1.5 text-xs font-bold text-white active:scale-95">
+                <RefreshCw className="w-3.5 h-3.5" /> Retry
+              </button>
+            </div>
+          )}
           {!loading && !error && docs.length === 0 && (
             <div className="py-8 text-center">
               <Stethoscope className="mx-auto mb-2 h-8 w-8 text-gray-300" />
@@ -51,15 +72,16 @@ export default function HospitalInstantBook({ hospital, onClose, onPickDoctor }:
           )}
           {docs.map((d: any) => {
             const p = d.doctorProfile || {};
-            const name = d.name || (d.email || "Doctor").split("@")[0].replace(/[._-]/g, " ");
+            const rawName = d.name || (d.email || "Doctor").split("@")[0].split("+")[0].replace(/[._-]/g, " ").replace(/\d{4,}/g, "").trim() || "Doctor";
+            const name = rawName.replace(/^dr\.?\s+/i, "");
             return (
               <div key={d.id} className="flex items-center gap-3 rounded-2xl border border-gray-100 bg-white p-3 shadow-sm">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-blue-600 font-bold text-white">
                   {name.charAt(0).toUpperCase()}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-bold text-gray-900">Dr. {name}</p>
-                  <p className="truncate text-xs text-gray-500">{p.specialization || "General"}{p.qualifications ? ` · ${p.qualifications}` : ""}</p>
+                  <p className="truncate text-sm font-bold capitalize text-gray-900">Dr. {name}</p>
+                  <p className="truncate text-xs text-gray-500">{p.specialization || "General"}{p.qualifications ? ` · ${p.qualifications}` : ""}{d.department?.name ? ` · ${d.department.name}` : ""}</p>
                   <p className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] font-semibold">
                     {p.consultationFee ? <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">₹{p.consultationFee}</span> : null}
                     {p.experience ? <span className="rounded-full bg-gray-100 px-2 py-0.5 text-gray-600">{p.experience} yrs</span> : null}
