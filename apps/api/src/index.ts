@@ -273,10 +273,10 @@ async function saveDoctorWorkingHours(doctorId: number, input: any) {
   if (error) return { error, hours: null as any };
   const profile = await prisma.doctorProfile.findUnique({ where: { userId: doctorId }, select: { id: true } });
   if (!profile) return { error: 'Doctor profile not found', hours: null as any };
-  await prisma.$transaction([
-    prisma.doctorWorkingHours.deleteMany({ where: { doctorProfileId: profile.id } }),
-    ...hours.map((h: any) => prisma.doctorWorkingHours.create({ data: { doctorProfileId: profile.id, ...h } })),
-  ]);
+  await prisma.$transaction(async (tx: any) => {
+    await tx.doctorWorkingHours.deleteMany({ where: { doctorProfileId: profile.id } });
+    for (const h of hours) await tx.doctorWorkingHours.create({ data: { doctorProfileId: profile.id, ...h } });
+  });
   await broadcastScheduleUpdated(doctorId);
   const saved = await prisma.doctorWorkingHours.findMany({ where: { doctorProfileId: profile.id }, orderBy: { dayOfWeek: 'asc' } });
   return { error: null as string | null, hours: saved };
