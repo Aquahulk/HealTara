@@ -1470,9 +1470,16 @@ async function notifyAppointmentWhatsApp(appointment: any, kind: 'confirmation' 
 
 
 let tgTableReady=false;
+async function tgEnsureTable(){
+  if(tgTableReady) return;
+  await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS telegram_messages (id SERIAL PRIMARY KEY, update_id BIGINT, message_id BIGINT, chat_id BIGINT, user_id BIGINT, username TEXT, chat_title TEXT, chat_type TEXT, direction TEXT, text TEXT, created_at TIMESTAMPTZ DEFAULT now())`);
+  await prisma.$executeRawUnsafe(`ALTER TABLE telegram_messages ADD COLUMN IF NOT EXISTS chat_title TEXT`);
+  await prisma.$executeRawUnsafe(`ALTER TABLE telegram_messages ADD COLUMN IF NOT EXISTS chat_type TEXT`);
+  tgTableReady=true;
+}
 async function tgLog(direction:string, chatId:any, userId:any, username:any, text:string, messageId?:any, updateId?:any, chatTitle?:any, chatType?:any){
  try{
-  if(!tgTableReady){ await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS telegram_messages (id SERIAL PRIMARY KEY, update_id BIGINT, message_id BIGINT, chat_id BIGINT, user_id BIGINT, username TEXT, chat_title TEXT, chat_type TEXT, direction TEXT, text TEXT, created_at TIMESTAMPTZ DEFAULT now())`); await prisma.$executeRawUnsafe(`ALTER TABLE telegram_messages ADD COLUMN IF NOT EXISTS chat_title TEXT`); await prisma.$executeRawUnsafe(`ALTER TABLE telegram_messages ADD COLUMN IF NOT EXISTS chat_type TEXT`); tgTableReady=true; }
+  await tgEnsureTable();
   await prisma.$executeRaw`INSERT INTO telegram_messages(update_id,message_id,chat_id,user_id,username,chat_title,chat_type,direction,text) VALUES (${updateId?BigInt(updateId):null},${messageId?BigInt(messageId):null},${chatId?BigInt(chatId):null},${userId?BigInt(userId):null},${username||null},${chatTitle||null},${chatType||null},${direction},${text})`;
  }catch(e:any){ console.warn('telegram log failed',e?.message); }
 }
@@ -1481,7 +1488,7 @@ app.get('/api/telegram/messages', async (req:Request,res:Response)=>{
  if(!tgAdmin(req)) return res.status(403).json({message:'Invalid secret'});
  const limit=Math.min(200,Math.max(1,parseInt(String(req.query.limit||'50'))||50));
  const since=parseInt(String(req.query.since_id||'0'))||0;
- try{ await tgLog('ping',null,null,null,''); await prisma.$executeRaw`DELETE FROM telegram_messages WHERE direction='ping'`;
+ try{ await tgEnsureTable();
   const rows:any[]=await prisma.$queryRaw`SELECT id,update_id::text AS update_id,message_id::text AS message_id,chat_id::text AS chat_id,user_id::text AS user_id,username,chat_title,chat_type,direction,text,created_at FROM telegram_messages WHERE id>${since} ORDER BY id DESC LIMIT ${limit}`;
   return res.json({ok:true,messages:rows.reverse()});
  }catch(e:any){ return res.status(500).json({message:'Failed to read messages'}); }
@@ -1498,10 +1505,16 @@ app.post('/api/telegram/reply', async (req:Request,res:Response)=>{
 app.get('/api/telegram/health', (_req: Request, res: Response) => res.json({ ok: true, configured: telegramConfigured() }));
 app.post('/api/telegram/webhook', async (req: Request, res: Response) => {
   if (!verifyTelegramSecret(req.header('x-telegram-bot-api-secret-token'))) return res.status(403).json({ message: 'Invalid secret' });
-  const msg = req.body?.message || req.body?.edited_message;
-  const chatId = msg?.chat?.id, userId = msg?.from?.id, text = String(msg?.text || '');
-  if (!chatId || !text) return res.json({ received: true });
-  await tgLog('in',chatId,userId,msg.from?.username||msg.from?.first_name,text,msg.message_id,req.body?.update_id,msg.chat?.title||msg.chat?.first_name,msg.chat?.type);
+  const msg = req.body?.message || req.body?.edited_message || req.body?.channel_post || req.body?.edited_channel_post;
+  const chatId = msg?.chat?.id, userId = msg?.from?.id;
+  // Log EVERY member message, including non-text ones (photo/caption, sticker,
+  // voice, document...). Previously `!text` returned before logging, so such
+  // messages from team members never reached the log Muse reads.
+  const kind = ['photo','video','document','voice','audio','sticker','animation','video_note','location','contact','poll','dice','new_chat_members','left_chat_member','pinned_message'].find(k => msg?.[k]);
+  const text = String(msg?.text || msg?.caption || (kind ? `[${kind}]` : '[message]'));
+  if (!chatId) return res.json({ received: true });
+  const sender = msg.from?.username || [msg.from?.first_name, msg.from?.last_name].filter(Boolean).join(' ') || msg.sender_chat?.title;
+  await tgLog('in',chatId,userId,sender,text,msg.message_id,req.body?.update_id,msg.chat?.title||msg.chat?.first_name,msg.chat?.type);
   if (!telegramAllowed(chatId, userId)) return res.json({ received: true, ignored: true });
   let counts: any;
   if (text.trim().toLowerCase().startsWith('/status')) {

@@ -14,7 +14,13 @@ function allowed(id: unknown, env: string) {
   return !list.length || list.includes(String(id));
 }
 export function telegramAllowed(chatId: unknown, userId: unknown) {
-  return allowed(chatId, 'TELEGRAM_ALLOWED_CHAT_IDS') && allowed(userId, 'TELEGRAM_ALLOWED_USER_IDS');
+  // Internal team group: if this chat is explicitly allowlisted, every member
+  // of that group may talk to the bot (not just one allowlisted user).
+  // Private/other chats still require an allowlisted user.
+  const chats = (process.env.TELEGRAM_ALLOWED_CHAT_IDS || '').split(',').map(x => x.trim()).filter(Boolean);
+  if (chats.length && chats.includes(String(chatId))) return true;
+  if (chats.length) return false;
+  return allowed(userId, 'TELEGRAM_ALLOWED_USER_IDS');
 }
 export async function sendTelegram(chatId: number | string, text: string, replyTo?: number) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
@@ -28,6 +34,7 @@ export async function sendTelegram(chatId: number | string, text: string, replyT
 export function telegramReply(raw: string, counts?: { doctors: number; hospitals: number; appointments: number }) {
   const text = raw.trim().toLowerCase().replace(/@healtara_bot/g, '').trim();
   const cmd = text.split(/\s+/)[0];
+  if (!cmd) return 'Hi 👋 HealTara internal team bot is active 🏥\nSend /help for commands, or just tell me what you need.';
   if (['hi','hello','hey','namaste'].includes(cmd)) return 'Hi 👋 HealTara internal team bot is active 🏥\nSend /help for commands.';
   if (cmd === '/start' || cmd === '/help') return 'HealTara Internal Bot 🏥\n/status — platform status\n/leads — outreach leads\n/instagram — Instagram status\n/website — website links\n/help — commands';
   if (cmd === '/status') return `HealTara Status ✅\nDoctors: ${counts?.doctors ?? '—'}\nHospitals: ${counts?.hospitals ?? '—'}\nAppointments: ${counts?.appointments ?? '—'}\nAPI: live`;
