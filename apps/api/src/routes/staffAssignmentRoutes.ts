@@ -770,4 +770,33 @@ router.get('/requests/pending', authMiddleware, async (req: Request, res: Respon
   }
 });
 
+
+// PATCH /:assignmentId/permissions - doctor/hospital owner toggles staff permissions (saved + enforced)
+const ALL_STAFF_PERMISSIONS = ['APPOINTMENT_VIEW','APPOINTMENT_MANAGE','SLOT_VIEW','SLOT_MANAGE','WALKIN_CREATE','TOKEN_VIEW','TOKEN_MANAGE','PATIENT_BASIC_INFO_VIEW'];
+router.patch('/:assignmentId/permissions', authMiddleware, async (req: Request, res: Response) => {
+  try {
+    const assignmentId = parseInt(req.params.assignmentId);
+    const { permissions } = req.body || {};
+    if (!Number.isFinite(assignmentId) || !Array.isArray(permissions) || !permissions.length)
+      return res.status(400).json({ message: 'permissions array required' });
+    const clean = permissions.filter((x:any)=>ALL_STAFF_PERMISSIONS.includes(x?.permission))
+      .map((x:any)=>({ permission:x.permission, granted:!!x.granted }));
+    if (!clean.length) return res.status(400).json({ message: 'No valid permissions' });
+    const assignment:any = await prisma.staffAssignment.findUnique({ where:{id:assignmentId}, include:{ hospital:true } });
+    if (!assignment) return res.status(404).json({ message:'Assignment not found' });
+    const uid=req.user!.userId, role=req.user!.role;
+    const can = role==='ADMIN' || (role==='DOCTOR' && assignment.doctorId===uid) ||
+      (role==='HOSPITAL_ADMIN' && assignment.hospital && assignment.hospital.adminId===uid);
+    if (!can) return res.status(403).json({ message:'Only the assigning doctor/hospital can change permissions' });
+    for (const perm of clean) {
+      await prisma.staffAssignmentPermission.upsert({
+        where:{ assignmentId_permission:{ assignmentId, permission:perm.permission } },
+        update:{ granted:perm.granted }, create:{ assignmentId, permission:perm.permission, granted:perm.granted } });
+    }
+    await prisma.staffAssignmentAuditLog.create({ data:{ assignmentId, action:'PERMISSIONS_UPDATED', actorId:uid, details:{ permissions:clean } } }).catch(()=>null);
+    const updated = await prisma.staffAssignmentPermission.findMany({ where:{assignmentId} });
+    res.json({ message:'Permissions saved', permissions:updated });
+  } catch(e:any){ console.error('Update permissions error:',e); res.status(500).json({message:'Failed to save permissions',error:e.message}); }
+});
+
 export default router;

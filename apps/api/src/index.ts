@@ -4755,6 +4755,22 @@ async function getActiveAssignment(userId: number) {
   return assignment;
 }
 
+
+// Enforce staff permission toggles: if staff has an active assignment, the
+// permission must be granted; legacy slot admins without assignment keep access.
+const requireStaffPermission = (permission: string) => async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    if (user.role === 'ADMIN') return next();
+    const assignment:any = await getActiveAssignment(user.userId).catch(()=>null);
+    if (!assignment) return next();
+    const row = await prisma.staffAssignmentPermission.findUnique({
+      where:{ assignmentId_permission:{ assignmentId:assignment.id, permission } } }).catch(()=>null);
+    if (row && !row.granted) return res.status(403).json({ message:`Permission not granted: ${permission}`, permission });
+    next();
+  } catch { next(); }
+};
+
 // Get slot admin context (doctor and hospital info)
 app.get('/api/slot-admin/context', authMiddleware, slotAdminMiddleware, async (req: Request, res: Response) => {
   const user = req.user!;
@@ -4781,7 +4797,13 @@ app.get('/api/slot-admin/context', authMiddleware, slotAdminMiddleware, async (r
       }
     }
 
-    res.status(200).json({ doctor, hospital });
+    let permissions: string[] = [];
+    if (user.role === 'SLOT_ADMIN') {
+      const a:any = await getActiveAssignment(user.userId).catch(()=>null);
+      if (a) { const rows = await prisma.staffAssignmentPermission.findMany({ where:{assignmentId:a.id, granted:true} }).catch(()=>[] as any[]);
+        permissions = rows.map((r:any)=>r.permission); }
+    }
+    res.status(200).json({ doctor, hospital, permissions });
   } catch (error: any) {
     console.error('[Context] Error:', error.message);
     res.status(500).json({ message: 'Failed to load context', error: error.message });
@@ -4789,7 +4811,7 @@ app.get('/api/slot-admin/context', authMiddleware, slotAdminMiddleware, async (r
 });
 
 // Get appointments for slot admin
-app.get('/api/slot-admin/appointments', authMiddleware, slotAdminMiddleware, async (req: Request, res: Response) => {
+app.get('/api/slot-admin/appointments', authMiddleware, slotAdminMiddleware, requireStaffPermission('APPOINTMENT_VIEW'), async (req: Request, res: Response) => {
   const user = req.user!;
   try {
     let doctorId = null;
@@ -4833,7 +4855,7 @@ app.get('/api/slot-admin/appointments', authMiddleware, slotAdminMiddleware, asy
 });
 
 // Get slots for slot admin
-app.get('/api/slot-admin/slots', authMiddleware, slotAdminMiddleware, async (req: Request, res: Response) => {
+app.get('/api/slot-admin/slots', authMiddleware, slotAdminMiddleware, requireStaffPermission('SLOT_VIEW'), async (req: Request, res: Response) => {
   const user = req.user!;
   try {
     let doctorId = null;
@@ -4876,7 +4898,7 @@ app.get('/api/slot-admin/slots', authMiddleware, slotAdminMiddleware, async (req
 });
 
 // Get working hours for slot admin
-app.get('/api/slot-admin/working-hours', authMiddleware, slotAdminMiddleware, async (req: Request, res: Response) => {
+app.get('/api/slot-admin/working-hours', authMiddleware, slotAdminMiddleware, requireStaffPermission('SLOT_VIEW'), async (req: Request, res: Response) => {
   const user = req.user!;
   try {
     let doctorId = null;
@@ -4911,7 +4933,7 @@ app.get('/api/slot-admin/working-hours', authMiddleware, slotAdminMiddleware, as
 });
 
 // Get slot period for slot admin
-app.get('/api/slot-admin/slot-period', authMiddleware, slotAdminMiddleware, async (req: Request, res: Response) => {
+app.get('/api/slot-admin/slot-period', authMiddleware, slotAdminMiddleware, requireStaffPermission('SLOT_VIEW'), async (req: Request, res: Response) => {
   const user = req.user!;
   try {
     let doctorId = null;
@@ -4942,7 +4964,7 @@ app.get('/api/slot-admin/slot-period', authMiddleware, slotAdminMiddleware, asyn
 });
 
 // Get time-off for slot admin
-app.get('/api/slot-admin/time-off', authMiddleware, slotAdminMiddleware, async (req: Request, res: Response) => {
+app.get('/api/slot-admin/time-off', authMiddleware, slotAdminMiddleware, requireStaffPermission('SLOT_VIEW'), async (req: Request, res: Response) => {
   const user = req.user!;
   try {
     let doctorProfileId = null;
@@ -4967,7 +4989,7 @@ app.get('/api/slot-admin/time-off', authMiddleware, slotAdminMiddleware, async (
 });
 
 // Cancel slot
-app.patch('/api/slot-admin/slots/:slotId/cancel', authMiddleware, slotAdminMiddleware, async (req: Request, res: Response) => {
+app.patch('/api/slot-admin/slots/:slotId/cancel', authMiddleware, slotAdminMiddleware, requireStaffPermission('SLOT_MANAGE'), async (req: Request, res: Response) => {
   const user = req.user!;
   const slotId = Number(req.params.slotId);
   const { reason } = req.body;
@@ -5015,7 +5037,7 @@ app.patch('/api/slot-admin/slots/:slotId/cancel', authMiddleware, slotAdminMiddl
 });
 
 // Update appointment status
-app.patch('/api/slot-admin/appointments/:appointmentId/status', authMiddleware, slotAdminMiddleware, async (req: Request, res: Response) => {
+app.patch('/api/slot-admin/appointments/:appointmentId/status', authMiddleware, slotAdminMiddleware, requireStaffPermission('APPOINTMENT_MANAGE'), async (req: Request, res: Response) => {
   const user = req.user!;
   const appointmentId = Number(req.params.appointmentId);
   const { status } = req.body;
@@ -5085,7 +5107,7 @@ app.patch('/api/slot-admin/appointments/:appointmentId/status', authMiddleware, 
 });
 
 // Cancel appointment
-app.patch('/api/slot-admin/appointments/:appointmentId/cancel', authMiddleware, slotAdminMiddleware, async (req: Request, res: Response) => {
+app.patch('/api/slot-admin/appointments/:appointmentId/cancel', authMiddleware, slotAdminMiddleware, requireStaffPermission('APPOINTMENT_MANAGE'), async (req: Request, res: Response) => {
   const user = req.user!;
   const appointmentId = Number(req.params.appointmentId);
   const { reason } = req.body;
@@ -5154,7 +5176,7 @@ app.patch('/api/slot-admin/appointments/:appointmentId/cancel', authMiddleware, 
 });
 
 // Update appointment (for allotting pending appointments)
-app.patch('/api/slot-admin/appointments/:appointmentId', authMiddleware, slotAdminMiddleware, async (req: Request, res: Response) => {
+app.patch('/api/slot-admin/appointments/:appointmentId', authMiddleware, slotAdminMiddleware, requireStaffPermission('APPOINTMENT_MANAGE'), async (req: Request, res: Response) => {
   const user = req.user!;
   const appointmentId = Number(req.params.appointmentId);
   const { date, time, status } = req.body;

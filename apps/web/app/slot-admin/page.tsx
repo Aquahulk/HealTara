@@ -197,7 +197,8 @@ export default function SlotAdminPanelPage() {
     6: { start: "", end: "" },
   });
   const [slotPeriodMinutes, setSlotPeriodMinutes] = useState<number>(15);
-const [viewMode, setViewMode] = useState<'day' | 'grouped'>('day');
+const [staffPermissions, setStaffPermissions] = useState<string[] | null>(null);
+  const [viewMode, setViewMode] = useState<'day' | 'grouped'>('day');
   const [selectedAppointment, setSelectedAppointment] = useState<Appointment | null>(null);
 
   useEffect(() => {
@@ -222,6 +223,7 @@ const [viewMode, setViewMode] = useState<'day' | 'grouped'>('day');
       }
       const data = await res.json();
       const doc = data?.doctor as { id: number; email: string; doctorProfileId?: number; doctorCode?: string } | null;
+      if (Array.isArray(data?.permissions)) setStaffPermissions(data.permissions);
       const hosp = data?.hospital as { id: number; name: string } | null;
       if (doc) {
         setDoctorId(doc.id);
@@ -982,6 +984,8 @@ const [viewMode, setViewMode] = useState<'day' | 'grouped'>('day');
                 {doctorName ? `Dr. ${doctorName}` : 'Doctors Management Panel'}
               </h1>
               <p className="text-[10px] text-gray-400 truncate">{hospitalName || 'Hospital'} · {slotPeriodMinutes}min slots · {Math.max(1, Math.floor(60 / slotPeriodMinutes))} slots/hr</p>
+              {staffPermissions && staffPermissions.length>0 && (
+                <p className="text-[9px] text-emerald-600 font-semibold truncate mt-0.5">✓ {staffPermissions.map(x=>x.split('_').map(w=>w[0]+w.slice(1).toLowerCase()).join(' ')).join(' · ')}</p>)}
             </div>
             <div className="flex items-center gap-2 flex-shrink-0">
               {/* Auto-refresh countdown */}

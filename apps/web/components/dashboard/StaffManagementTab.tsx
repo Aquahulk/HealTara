@@ -243,6 +243,30 @@ export default function StaffManagementTab({ userId, apiBaseUrl, token }: StaffM
     }
   };
 
+
+  const ALL_PERMISSIONS = ['APPOINTMENT_VIEW','APPOINTMENT_MANAGE','SLOT_VIEW','SLOT_MANAGE','WALKIN_CREATE','TOKEN_VIEW','TOKEN_MANAGE','PATIENT_BASIC_INFO_VIEW'];
+  const [permSaving, setPermSaving] = useState<string | null>(null);
+  const [permMsg, setPermMsg] = useState<string | null>(null);
+  const togglePermission = async (assignment: Assignment, permission: string, granted: boolean) => {
+    const prev = assignment.permissions;
+    const next = ALL_PERMISSIONS.map(pn => ({ id: prev.find(x=>x.permission===pn)?.id || 0, permission: pn,
+      granted: pn===permission ? granted : !!prev.find(x=>x.permission===pn)?.granted }));
+    setActiveStaff(list => list.map(a => a.id===assignment.id ? {...a, permissions: next} : a));
+    try {
+      setPermSaving(assignment.id+':'+permission); setPermMsg(null);
+      const r = await fetch(`${apiBaseUrl}/api/staff/assignments/${assignment.id}/permissions`, {
+        method:'PATCH', headers:{'Authorization':`Bearer ${token}`,'Content-Type':'application/json'},
+        body: JSON.stringify({ permissions:[{permission, granted}] }) });
+      if (!r.ok) { const d=await r.json().catch(()=>({})); throw new Error(d.message||'Failed to save'); }
+      const d = await r.json();
+      if (Array.isArray(d.permissions)) setActiveStaff(list => list.map(a => a.id===assignment.id ? {...a, permissions:d.permissions} : a));
+      setPermMsg(`✅ Saved: ${getPermissionLabel(permission)} ${granted?'ON':'OFF'} for ${assignment.staff.name}`);
+    } catch(e:any) {
+      setActiveStaff(list => list.map(a => a.id===assignment.id ? {...a, permissions: prev} : a));
+      setPermMsg('⚠️ '+(e.message||'Failed to save permission'));
+    } finally { setPermSaving(null); }
+  };
+
   const getScopeLabel = (scope: string) => {
     switch (scope) {
       case 'DOCTOR': return 'All Contexts';
@@ -360,17 +384,21 @@ export default function StaffManagementTab({ userId, apiBaseUrl, token }: StaffM
                 {/* Permissions List */}
                 <details className="mt-3 pt-3 border-t border-gray-100">
                   <summary className="text-sm font-semibold text-gray-700 cursor-pointer hover:text-gray-900">
-                    View Permissions
+                    Permissions — tap to allow / block
                   </summary>
-                  <div className="mt-2 grid grid-cols-2 gap-2">
-                    {assignment.permissions.filter(p => p.granted).map((perm) => (
-                      <div key={perm.id} className="flex items-center gap-2 text-xs">
-                        <CheckCircleIcon className="w-4 h-4 text-green-500" />
-                        <span className="text-gray-700">{getPermissionLabel(perm.permission)}</span>
-                      </div>
-                    ))}
+                  <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {ALL_PERMISSIONS.map((pn) => { const granted = !!assignment.permissions.find(x=>x.permission===pn)?.granted; const busy = permSaving===assignment.id+':'+pn; return (
+                      <label key={pn} className="flex items-center justify-between gap-2 text-xs bg-gray-50 rounded-lg px-2 py-1.5 cursor-pointer">
+                        <span className="text-gray-700 font-medium">{getPermissionLabel(pn)}</span>
+                        <button type="button" role="switch" aria-checked={granted} disabled={busy}
+                          onClick={(e)=>{e.preventDefault(); togglePermission(assignment, pn, !granted);}}
+                          className={`relative w-9 h-5 rounded-full transition-colors flex-shrink-0 disabled:opacity-50 ${granted?'bg-emerald-500':'bg-gray-300'}`}>
+                          <span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-all ${granted?'left-[18px]':'left-0.5'}`} />
+                        </button>
+                      </label> ); })}
                   </div>
                 </details>
+                {permMsg && <div className="mt-2 text-[11px] font-semibold text-gray-700">{permMsg}</div>}
               </motion.div>
             ))
           )}

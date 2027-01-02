@@ -2285,18 +2285,25 @@ const [socketReady, setSocketReady] = useState(false);
   // 🔄 LOADING STATE - Show loading spinner while fetching data
   // ============================================================================
   if (isLoading) {
+    // Instant skeleton (no blocking spinner); bottom bar stays visible
     return (
       <div className="min-h-screen bg-gray-50">
         <Header />
         <DesktopSidebar />
         <div className="transition-all duration-300 md:ml-[var(--sidebar-width,14rem)]">
-          <div className="max-w-7xl mx-auto px-4 py-24 flex items-center justify-center">
-            <div className="text-center">
-              <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-blue-600 mx-auto mb-4"></div>
-              <p className="text-gray-600 font-medium">Loading your dashboard...</p>
+          <div className="max-w-7xl mx-auto px-3 sm:px-4 py-3 pb-24 md:pb-6 animate-pulse" aria-busy="true" aria-label="Loading dashboard">
+            <div className="h-5 w-48 bg-gray-200 rounded mb-1" />
+            <div className="h-3 w-64 bg-gray-100 rounded mb-4" />
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+              {[0,1,2,3].map(i=><div key={i} className="bg-white rounded-xl border border-gray-100 p-3"><div className="w-8 h-8 bg-gray-100 rounded-lg mb-2"/><div className="h-3 w-20 bg-gray-100 rounded mb-1"/><div className="h-5 w-12 bg-gray-200 rounded"/></div>)}
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+              <div className="bg-white rounded-xl border border-gray-100 p-3 space-y-2">{[0,1,2,3].map(i=><div key={i} className="h-9 bg-gray-50 rounded-lg"/>)}</div>
+              <div className="lg:col-span-2 bg-white rounded-xl border border-gray-100 p-3"><div className="h-40 bg-gray-50 rounded-lg"/></div>
             </div>
           </div>
         </div>
+        <MobileBottomNavigation />
       </div>
     );
   }
@@ -2324,6 +2331,7 @@ const [socketReady, setSocketReady] = useState(false);
             </div>
           </div>
         </div>
+        <MobileBottomNavigation />
       </div>
     );
   }
@@ -2835,89 +2843,13 @@ const [socketReady, setSocketReady] = useState(false);
                 </div>
               </div>
 
-              {/* Upcoming Appointments */}
-              <div className="lg:col-span-4 bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex flex-col">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="text-xs font-bold text-gray-900">Upcoming Appointments</h3>
-                </div>
-                <div className="space-y-3 flex-1">
-                  {(() => {
-                    const fmtDateIST = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' });
-                    const todayStr = fmtDateIST.format(getISTNow());
-                    const upcoming = appointments
-                      .filter(a => {
-                        const apptDateStr = fmtDateIST.format(getAppointmentISTDate(a));
-                        return apptDateStr >= todayStr && (a.status === 'CONFIRMED' || a.status === 'PENDING');
-                      })
-                      .sort((a, b) => {
-                        const dateA = getAppointmentISTDate(a);
-                        const dateB = getAppointmentISTDate(b);
-                        return dateA.getTime() - dateB.getTime();
-                      })
-                      .slice(0, 5);
-                    
-                    if (upcoming.length === 0) {
-                      return <p className="text-center text-xs text-gray-400 py-4">No upcoming appointments</p>;
-                    }
-                    
-                    return upcoming.map((appt, i) => (
-                      <div key={i} className="flex items-center justify-between group hover:bg-gray-50 p-2 rounded-lg transition-colors">
-                        <div className="flex items-center gap-2">
-                          <div className={`w-6 h-6 rounded-lg flex items-center justify-center text-[10px] shadow-sm ${
-                            appt.status === 'CONFIRMED' ? 'bg-emerald-50 text-emerald-600' : 'bg-amber-50 text-amber-600'
-                          }`}>
-                            {appt.status === 'CONFIRMED' ? '✓' : '⏳'}
-                          </div>
-                          <div>
-                            <span className="text-[10px] font-bold text-gray-700 block">{(appt as any).patient?.name || (appt as any).patientName || 'Patient'}</span>
-                            <span className="text-[8px] text-gray-500">{appt.date.slice(0, 10)}</span>
-                          </div>
-                        </div>
-                        <div className="text-right">
-                          <span className="text-[10px] font-black text-gray-900">{appt.time}</span>
-                        </div>
-                      </div>
-                    ));
-                  })()}
-                </div>
-              </div>
-
-              {/* Recent Activity */}
-              <div className="lg:col-span-4 bg-white rounded-xl shadow-sm border border-gray-100 p-4">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="text-xs font-bold text-gray-900">Recent Activity</h3>
-                </div>
-                <div className="space-y-3 md:space-y-4">
-                  {appointments.slice(0, 3).map((appt, i) => (
-                    <div key={i} className="flex gap-2 group">
-                      <div className="w-6 h-6 rounded-full bg-gray-100 flex items-center justify-center text-[10px] shrink-0 shadow-sm border border-white">👤</div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between">
-                          <h4 className="text-[10px] font-bold text-gray-900 truncate">{(appt as any).patient?.name || (appt as any).patientName || 'Patient'}</h4>
-                          <span className={`text-[8px] font-bold px-1.5 py-0.5 rounded ${
-                            appt.status === 'CONFIRMED' ? 'bg-emerald-50 text-emerald-600' :
-                            appt.status === 'PENDING' ? 'bg-amber-50 text-amber-600' :
-                            appt.status === 'COMPLETED' ? 'bg-blue-50 text-blue-600' :
-                            'bg-gray-50 text-gray-600'
-                          }`}>{appt.status}</span>
-                        </div>
-                        <p className="text-[9px] text-gray-500 font-medium line-clamp-1 leading-tight mt-1">
-                          {appt.date.slice(0, 10)} at {appt.time}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                  {appointments.length === 0 && (
-                    <p className="text-center text-xs text-gray-400 py-4">No recent activity</p>
-                  )}
-                </div>
-              </div>
+              {/* Duplicate Upcoming/Recent lists removed — Today list above covers them */}
             </div>
 
             {/* Bottom: Quick Actions & Earnings Overview */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
               {/* Quick Actions */}
-              <div className="lg:col-span-8 bg-white rounded-xl shadow-sm border border-gray-100 p-4">
+              <div className="lg:col-span-12 bg-white rounded-xl shadow-sm border border-gray-100 p-4">
                 <h3 className="text-xs font-bold text-gray-900 mb-4">Quick Actions</h3>
                 <div className="grid grid-cols-5 gap-2">
                   {[
@@ -2937,56 +2869,7 @@ const [socketReady, setSocketReady] = useState(false);
                 </div>
               </div>
 
-              {/* Monthly Summary */}
-              <div className="lg:col-span-4 bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex flex-col">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="text-xs font-bold text-gray-900">This Month</h3>
-                </div>
-                <div className="flex-1 flex flex-col justify-center space-y-4">
-                  <div>
-                    <p className="text-[8px] font-bold text-gray-400 uppercase tracking-widest mb-1">Total Appointments</p>
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="text-base md:text-xl font-black text-gray-900">{(() => {
-                        const now = new Date();
-                        const currentMonth = now.getMonth();
-                        const currentYear = now.getFullYear();
-                        return appointments.filter(a => {
-                          const apptDate = getAppointmentISTDate(a);
-                          return apptDate.getMonth() === currentMonth && apptDate.getFullYear() === currentYear;
-                        }).length;
-                      })()}</span>
-                    </div>
-                  </div>
-                  <div>
-                    <p className="text-[8px] font-bold text-gray-400 uppercase tracking-widest mb-1">Completed</p>
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="text-base md:text-xl font-black text-emerald-600">{(() => {
-                        const now = new Date();
-                        const currentMonth = now.getMonth();
-                        const currentYear = now.getFullYear();
-                        return appointments.filter(a => {
-                          const apptDate = getAppointmentISTDate(a);
-                          return a.status === 'COMPLETED' && apptDate.getMonth() === currentMonth && apptDate.getFullYear() === currentYear;
-                        }).length;
-                      })()}</span>
-                    </div>
-                  </div>
-                  <div>
-                    <p className="text-[8px] font-bold text-gray-400 uppercase tracking-widest mb-1">Pending</p>
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="text-base md:text-xl font-black text-amber-600">{(() => {
-                        const now = new Date();
-                        const currentMonth = now.getMonth();
-                        const currentYear = now.getFullYear();
-                        return appointments.filter(a => {
-                          const apptDate = getAppointmentISTDate(a);
-                          return a.status === 'PENDING' && apptDate.getMonth() === currentMonth && apptDate.getFullYear() === currentYear;
-                        }).length;
-                      })()}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              {/* Duplicate This Month summary removed — stats cards above cover it */}
             </div>
           </div>
         )}
